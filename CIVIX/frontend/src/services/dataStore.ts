@@ -90,6 +90,17 @@ export interface SegmentWeather {
   source: string;
 }
 
+export interface BengaluruWeatherForecast {
+  temperature_c: number;
+  humidity_pct: number;
+  wind_kmh: number;
+  current_rainfall_mm: number;
+  condition: string;
+  next_3h_total_mm: number;
+  next_3h_hourly: { time: string; rain_mm: number }[];
+  updated_at: string;
+}
+
 const BLOCKED_STORAGE_KEY = 'civix_manual_blocked_roads';
 const SEGMENT_RAIN_STORAGE_KEY = 'civix_segment_rainfall_overrides';
 const SYNC_CHANNEL_NAME = 'civix_live_sync';
@@ -230,6 +241,62 @@ export const dataStore = {
       window.removeEventListener('storage', onStorage);
       if (ch) ch.close();
     };
+  },
+
+  // ── Bengaluru City-Wide Current Weather + Next 3 Hours Forecast (Open-Meteo) ──
+  async fetchBengaluruWeatherForecast(): Promise<BengaluruWeatherForecast> {
+    try {
+      const url =
+        'https://api.open-meteo.com/v1/forecast?latitude=12.971&longitude=77.594' +
+        '&current=precipitation,rain,temperature_2m,relative_humidity_2m,wind_speed_10m' +
+        '&hourly=precipitation&forecast_hours=4&timezone=Asia%2FKolkata';
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Forecast unavailable');
+      const data = await res.json();
+      const cur = data.current || {};
+      const currRain = Math.round(Number(cur.rain ?? cur.precipitation ?? 0) * 10) / 10;
+
+      const times: string[] = data.hourly?.time || [];
+      const precips: number[] = data.hourly?.precipitation || [];
+      // Take the next 3 upcoming hours
+      const next3 = times.slice(1, 4).map((t, idx) => {
+        const dt = new Date(t);
+        const label = isNaN(dt.getTime())
+          ? `+${idx + 1}h`
+          : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return {
+          time: label,
+          rain_mm: Math.round(Number(precips[idx + 1] ?? 0) * 10) / 10,
+        };
+      });
+      const total3h = Math.round(next3.reduce((s, h) => s + h.rain_mm, 0) * 10) / 10;
+
+      return {
+        temperature_c: Number(cur.temperature_2m ?? 26.5),
+        humidity_pct: Number(cur.relative_humidity_2m ?? 70),
+        wind_kmh: Number(cur.wind_speed_10m ?? 11.0),
+        current_rainfall_mm: currRain,
+        condition: currRain >= 15 ? 'Heavy Rain' : currRain > 0.5 ? 'Light Showers' : 'Partly Cloudy',
+        next_3h_total_mm: total3h,
+        next_3h_hourly: next3,
+        updated_at: new Date().toLocaleTimeString(),
+      };
+    } catch {
+      return {
+        temperature_c: 26.2,
+        humidity_pct: 68,
+        wind_kmh: 10.5,
+        current_rainfall_mm: 0,
+        condition: 'Clear / Offline Telemetry',
+        next_3h_total_mm: 0,
+        next_3h_hourly: [
+          { time: '+1h', rain_mm: 0 },
+          { time: '+2h', rain_mm: 0 },
+          { time: '+3h', rain_mm: 0 },
+        ],
+        updated_at: new Date().toLocaleTimeString(),
+      };
+    }
   },
 
   // ── Live Segment Rainfall via Open-Meteo (100% Client-Side) ──

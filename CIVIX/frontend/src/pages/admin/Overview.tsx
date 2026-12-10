@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { dataStore, ModelMetrics } from '../../services/dataStore';
+import {
+  BengaluruWeatherForecast,
+  dataStore,
+  ModelMetrics,
+} from '../../services/dataStore';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 import {
   Map,
@@ -13,6 +17,11 @@ import {
   Sparkles,
   CheckCircle2,
   Activity,
+  CloudRain,
+  Thermometer,
+  Wind,
+  Clock,
+  RefreshCw,
 } from 'lucide-react';
 
 export const Overview: React.FC = () => {
@@ -21,18 +30,29 @@ export const Overview: React.FC = () => {
   const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
   const [hospitalCount, setHospitalCount] = useState(0);
   const [manualBlockedCount, setManualBlockedCount] = useState(0);
+  const [weather, setWeather] = useState<BengaluruWeatherForecast | null>(null);
+  const [refreshingWeather, setRefreshingWeather] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const loadWeather = async () => {
+    setRefreshingWeather(true);
+    const w = await dataStore.fetchBengaluruWeatherForecast();
+    setWeather(w);
+    setRefreshingWeather(false);
+  };
 
   useEffect(() => {
     async function load() {
-      const [rds, met, hosps] = await Promise.all([
+      const [rds, met, hosps, w] = await Promise.all([
         dataStore.getRoads(),
         dataStore.getModelMetrics(),
         dataStore.getHospitals(),
+        dataStore.fetchBengaluruWeatherForecast(),
       ]);
       setRoadCount(rds.length);
       setMetrics(met);
       setHospitalCount(hosps.length);
+      setWeather(w);
       setManualBlockedCount(dataStore.getManualBlockedRoadIds().size);
       setLoading(false);
     }
@@ -43,7 +63,7 @@ export const Overview: React.FC = () => {
   }, []);
 
   if (loading || !metrics) {
-    return <LoadingSpinner message="Loading Bengaluru 3D Command Overview..." />;
+    return <LoadingSpinner message="Loading Bengaluru Command Overview..." />;
   }
 
   const xgb = metrics.models.xgboost;
@@ -66,7 +86,7 @@ export const Overview: React.FC = () => {
               <span>Bengaluru City-Wide AI Flood &amp; Routing Command</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              3D Spatial Overview &amp; Decision Hub
+              Flood risk prediction and routing
             </h2>
             <p className="text-sm text-cyan-100 mt-1.5 max-w-2xl">
               Monitor city-wide Bengaluru street networks, inspect live rainfall &amp; drainage-calibrated flooding thresholds, or launch dynamic emergency routing simulations.
@@ -146,114 +166,168 @@ export const Overview: React.FC = () => {
         })}
       </div>
 
-      {/* 3D Quick-Launch Portals + Real Computed Model Metrics */}
+      {/* Current Weather Details (Left) + Trained AI Model Metrics (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 space-y-5">
-          <button
-            onClick={() => navigate('/admin/live-risk-map')}
-            className="w-full text-left p-6 rounded-3xl bg-gradient-to-br from-sky-500 to-emerald-500 text-white shadow-xl transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <div className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center">
-                <Map className="w-6 h-6" />
-              </div>
-              <ArrowRight className="w-5 h-5" />
-            </div>
-            <h3 className="text-lg font-extrabold">Live Risk Map</h3>
-            <p className="text-xs text-white/90 mt-1">
-              Click any location across Bengaluru to inspect live rainfall, elevation &amp; drainage flooding thresholds, or manually block roads.
-            </p>
-          </button>
-
-          <button
-            onClick={() => navigate('/admin/scenario-analysis')}
-            className="w-full text-left p-6 rounded-3xl bg-gradient-to-br from-rose-500 to-amber-500 text-white shadow-xl transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <div className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center">
-                <Layers className="w-6 h-6" />
-              </div>
-              <ArrowRight className="w-5 h-5" />
-            </div>
-            <h3 className="text-lg font-extrabold">Scenario Analysis</h3>
-            <p className="text-xs text-white/90 mt-1">
-              Simulate emergency vehicle movement, increase rainfall intensity midway, and watch live rerouting around flooded or blocked roads.
-            </p>
-          </button>
-        </div>
-
-        {/* Real Computed ML Model Metrics (NOT hardcoded) */}
-        <div className="lg:col-span-7 bg-white/95 rounded-3xl p-6 shadow-xl border border-sky-100 flex flex-col justify-between space-y-5">
+        {/* Current Weather Details & Next 3 Hours Predicted Rainfall */}
+        <div className="lg:col-span-5 bg-white/95 rounded-3xl p-6 shadow-xl border border-sky-100 flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center space-x-2.5">
                 <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md">
-                  <Cpu className="w-5 h-5" />
+                  <CloudRain className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Trained AI Model Metrics</h3>
+                  <h3 className="text-base font-bold text-slate-900">Current Weather Details</h3>
                   <p className="text-[11px] text-slate-500">
-                    Computed from {metrics.test_samples.toLocaleString()} test samples ({metrics.version})
+                    Bengaluru Live Telemetry &amp; 3-Hour Rainfall Forecast
                   </p>
                 </div>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
-                <CheckCircle2 className="w-3 h-3 mr-1" />
-                Verified
-              </span>
+              <button
+                onClick={loadWeather}
+                disabled={refreshingWeather}
+                className="p-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-100 transition-colors"
+                title="Refresh weather forecast"
+              >
+                <RefreshCw className={`w-4 h-4 ${refreshingWeather ? 'animate-spin' : ''}`} />
+              </button>
             </div>
 
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-50 to-emerald-50 border border-sky-200 mb-3">
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-bold text-slate-900">{xgb.name} (Active)</span>
-                <span className="text-[11px] font-mono font-bold text-sky-700">
-                  ROC-AUC: {xgb.roc_auc.toFixed(4)}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-2.5 text-center">
-                {[
-                  { label: 'Accuracy', val: xgb.accuracy },
-                  { label: 'Precision', val: xgb.precision },
-                  { label: 'Recall', val: xgb.recall },
-                  { label: 'F1-Score', val: xgb.f1_score },
-                ].map((m) => (
-                  <div key={m.label} className="bg-white rounded-xl p-2.5 shadow-xs border border-sky-100">
-                    <div className="text-[10px] text-slate-500 font-medium">{m.label}</div>
-                    <div className="text-sm font-extrabold text-sky-700">
-                      {(m.val * 100).toFixed(2)}%
+            {weather && (
+              <>
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 to-cyan-50 border border-sky-200">
+                    <div className="text-[11px] text-slate-500 flex items-center">
+                      <CloudRain className="w-3.5 h-3.5 mr-1 text-sky-600" /> Current Rainfall
+                    </div>
+                    <div className="text-2xl font-extrabold text-sky-700 mt-1">
+                      {weather.current_rainfall_mm} mm
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">{weather.condition}</div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200">
+                    <div className="text-[11px] text-slate-500 flex items-center">
+                      <Clock className="w-3.5 h-3.5 mr-1 text-emerald-600" /> Next 3h Predicted
+                    </div>
+                    <div className="text-2xl font-extrabold text-emerald-700 mt-1">
+                      {weather.next_3h_total_mm} mm
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">Cumulative forecast</div>
+                  </div>
+                </div>
+
+                {/* Next 3 Hours Hourly Breakdown */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 mb-4">
+                  <div className="text-[11px] font-bold text-slate-700 mb-2">
+                    Predicted Rainfall (Next 3 Hours)
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    {weather.next_3h_hourly.map((hr, idx) => (
+                      <div key={idx} className="bg-white rounded-xl p-2.5 border border-sky-100 shadow-2xs">
+                        <div className="text-[10px] font-semibold text-slate-500">{hr.time}</div>
+                        <div className="text-sm font-extrabold text-sky-700 mt-0.5">
+                          {hr.rain_mm} mm
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100 flex items-center space-x-2">
+                    <Thermometer className="w-4 h-4 text-rose-500 shrink-0" />
+                    <div>
+                      <div className="text-[10px] text-slate-500">Temp</div>
+                      <div className="font-bold text-slate-800">{weather.temperature_c}°C</div>
                     </div>
                   </div>
-                ))}
+                  <div className="p-2.5 rounded-xl bg-sky-50/70 border border-sky-100 flex items-center space-x-2">
+                    <Droplets className="w-4 h-4 text-sky-500 shrink-0" />
+                    <div>
+                      <div className="text-[10px] text-slate-500">Humidity</div>
+                      <div className="font-bold text-slate-800">{weather.humidity_pct}%</div>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center space-x-2">
+                    <Wind className="w-4 h-4 text-teal-500 shrink-0" />
+                    <div>
+                      <div className="text-[10px] text-slate-500">Wind</div>
+                      <div className="font-bold text-slate-800">{weather.wind_kmh} km/h</div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {weather && (
+            <div className="text-[10px] text-slate-400 text-right">
+              Updated at {weather.updated_at}
+            </div>
+          )}
+        </div>
+
+        {/* Real Computed ML Model Metrics (No ROC-AUC, No pgAdmin text) */}
+        <div className="lg:col-span-7 bg-white/95 rounded-3xl p-6 shadow-xl border border-sky-100 flex flex-col justify-center space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2.5">
+              <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md">
+                <Cpu className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Trained AI Model Metrics</h3>
+                <p className="text-[11px] text-slate-500">
+                  Computed from {metrics.test_samples.toLocaleString()} test samples
+                </p>
               </div>
             </div>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
+              <CheckCircle2 className="w-3 h-3 mr-1" />
+              Verified
+            </span>
+          </div>
 
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-pink-50 to-amber-50 border border-pink-200">
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-bold text-slate-900">{rf.name}</span>
-                <span className="text-[11px] font-mono font-bold text-rose-700">
-                  ROC-AUC: {rf.roc_auc.toFixed(4)}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-2.5 text-center">
-                {[
-                  { label: 'Accuracy', val: rf.accuracy },
-                  { label: 'Precision', val: rf.precision },
-                  { label: 'Recall', val: rf.recall },
-                  { label: 'F1-Score', val: rf.f1_score },
-                ].map((m) => (
-                  <div key={m.label} className="bg-white rounded-xl p-2.5 shadow-xs border border-pink-100">
-                    <div className="text-[10px] text-slate-500 font-medium">{m.label}</div>
-                    <div className="text-sm font-extrabold text-rose-700">
-                      {(m.val * 100).toFixed(2)}%
-                    </div>
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-50 to-emerald-50 border border-sky-200">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-xs font-bold text-slate-900">{xgb.name} (Active)</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2.5 text-center">
+              {[
+                { label: 'Accuracy', val: xgb.accuracy },
+                { label: 'Precision', val: xgb.precision },
+                { label: 'Recall', val: xgb.recall },
+                { label: 'F1-Score', val: xgb.f1_score },
+              ].map((m) => (
+                <div key={m.label} className="bg-white rounded-xl p-2.5 shadow-xs border border-sky-100">
+                  <div className="text-[10px] text-slate-500 font-medium">{m.label}</div>
+                  <div className="text-sm font-extrabold text-sky-700">
+                    {(m.val * 100).toFixed(2)}%
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
             </div>
           </div>
 
-          <div className="text-[11px] text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
-            All road, drainage, sub-zone threshold, and model evaluation tables are stored in PostgreSQL (<code>civix_db</code>) for inspection in <strong>pgAdmin4</strong>.
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-pink-50 to-amber-50 border border-pink-200">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-xs font-bold text-slate-900">{rf.name}</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2.5 text-center">
+              {[
+                { label: 'Accuracy', val: rf.accuracy },
+                { label: 'Precision', val: rf.precision },
+                { label: 'Recall', val: rf.recall },
+                { label: 'F1-Score', val: rf.f1_score },
+              ].map((m) => (
+                <div key={m.label} className="bg-white rounded-xl p-2.5 shadow-xs border border-pink-100">
+                  <div className="text-[10px] text-slate-500 font-medium">{m.label}</div>
+                  <div className="text-sm font-extrabold text-rose-700">
+                    {(m.val * 100).toFixed(2)}%
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
