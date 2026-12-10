@@ -74,6 +74,7 @@ class ClientRoadGraph {
   private nodeCoords: [number, number][] = []; // [lon, lat]
   private nodeKeyToId = new Map<string, number>();
   private adj: Edge[][] = [];
+  private mainComponentNodes: number[] = [];
   private built = false;
 
   private getOrCreateNode(lon: number, lat: number): number {
@@ -158,17 +159,53 @@ class ClientRoadGraph {
       }
     }
 
+    // Compute largest connected component so every origin/dest snaps to a mutually reachable road
+    const n = this.nodeCoords.length;
+    const visited = new Uint8Array(n);
+    let bestComp: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (visited[i] || this.adj[i].length === 0) continue;
+      const comp: number[] = [];
+      const queue: number[] = [i];
+      visited[i] = 1;
+      for (let q = 0; q < queue.length; q++) {
+        const u = queue[q];
+        comp.push(u);
+        for (const e of this.adj[u]) {
+          if (!visited[e.to]) {
+            visited[e.to] = 1;
+            queue.push(e.to);
+          }
+        }
+      }
+      if (comp.length > bestComp.length) {
+        bestComp = comp;
+      }
+    }
+    this.mainComponentNodes = bestComp;
     this.built = true;
   }
 
   private findNearestNode(lon: number, lat: number): number {
-    let best = 0;
+    const candidates = this.mainComponentNodes.length > 0 ? this.mainComponentNodes : null;
+    let best = candidates ? candidates[0] : 0;
     let bestD = Infinity;
-    for (let i = 0; i < this.nodeCoords.length; i++) {
-      const d = (this.nodeCoords[i][0] - lon) ** 2 + (this.nodeCoords[i][1] - lat) ** 2;
-      if (d < bestD) {
-        bestD = d;
-        best = i;
+    if (candidates) {
+      for (let k = 0; k < candidates.length; k++) {
+        const i = candidates[k];
+        const d = (this.nodeCoords[i][0] - lon) ** 2 + (this.nodeCoords[i][1] - lat) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+    } else {
+      for (let i = 0; i < this.nodeCoords.length; i++) {
+        const d = (this.nodeCoords[i][0] - lon) ** 2 + (this.nodeCoords[i][1] - lat) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
       }
     }
     return best;
