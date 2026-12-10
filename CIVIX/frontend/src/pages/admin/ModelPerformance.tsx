@@ -96,7 +96,7 @@ export const ModelPerformance: React.FC = () => {
           </span>
         </div>
         <p className="leading-relaxed text-sky-800">
-          Trained on the Bommanahalli–Marathahalli corridor road network. Compares an ensemble <strong>Random Forest Benchmark</strong> against a gradient-boosted <strong>XGBoost Candidate</strong>. Artifacts and feature scalers are serialized on disk in <code className="bg-sky-100 px-1 py-0.5 rounded">backend/models/</code>.
+          Trained on 25,646 cleaned road segments across <strong>Bengaluru Urban District</strong> using Primary, Secondary &amp; Tertiary drainage networks, low-lying areas, flood-prone hotspots, and vulnerable points (no historical rainfall CSVs). Compares an ensemble <strong>Random Forest Benchmark</strong> against a gradient-boosted <strong>XGBoost Candidate</strong>. Artifacts are stored in <code className="bg-sky-100 px-1 py-0.5 rounded">backend/models/</code>.
         </p>
       </div>
 

@@ -20,11 +20,26 @@ export const EmergencyRouting: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [routing, setRouting] = useState(false);
 
-  // Origin & Destination coordinates
-  // Default Origin: Bommanahalli Junction (12.898, 77.625)
+  // Origin & Destination coordinates (Bengaluru-wide)
   const [origin, setOrigin] = useState({ lat: 12.898, lon: 77.625, label: 'Bommanahalli Junction (NH-44)' });
-  // Default Destination: Sakra World Hospital, Devarabeesanahalli (12.933, 77.688)
   const [destination, setDestination] = useState({ lat: 12.933, lon: 77.688, label: 'Sakra World Hospital' });
+  const [mapClickMode, setMapClickMode] = useState<'origin' | 'destination'>('origin');
+  const [facilityFilter, setFacilityFilter] = useState<string>('all');
+
+  const BENGALURU_ORIGINS = [
+    { label: 'Bommanahalli Junction (NH-44)', lat: 12.898, lon: 77.625 },
+    { label: 'Majestic / Kempegowda Bus Stand', lat: 12.977, lon: 77.572 },
+    { label: 'Yelahanka New Town', lat: 13.099, lon: 77.584 },
+    { label: 'Hebbal Flyover', lat: 13.035, lon: 77.597 },
+    { label: 'Whitefield (ITPL Main Rd)', lat: 12.985, lon: 77.736 },
+    { label: 'KR Puram Hanging Bridge', lat: 13.001, lon: 77.676 },
+    { label: 'Electronic City Phase 1', lat: 12.845, lon: 77.660 },
+    { label: 'Kengeri Satellite Town', lat: 12.907, lon: 77.483 },
+    { label: 'Peenya Industrial Area', lat: 13.028, lon: 77.519 },
+    { label: 'Jayanagar 4th Block', lat: 12.929, lon: 77.584 },
+    { label: 'Koramangala Sony World', lat: 12.935, lon: 77.626 },
+    { label: 'Marathahalli Bridge', lat: 12.956, lon: 77.701 },
+  ];
 
   const [vehicleType, setVehicleType] = useState('ambulance');
   const [riskLambda, setRiskLambda] = useState(3.0);
@@ -91,15 +106,23 @@ export const EmergencyRouting: React.FC = () => {
   };
 
   const handleMapClick = (lat: number, lon: number) => {
-    // Alternate setting origin or destination
-    setOrigin({ lat: roundCoord(lat), lon: roundCoord(lon), label: `Custom Origin (${lat.toFixed(3)}, ${lon.toFixed(3)})` });
+    if (mapClickMode === 'origin') {
+      setOrigin({ lat: roundCoord(lat), lon: roundCoord(lon), label: `Custom Origin (${lat.toFixed(4)}, ${lon.toFixed(4)})` });
+    } else {
+      setDestination({ lat: roundCoord(lat), lon: roundCoord(lon), label: `Custom Destination (${lat.toFixed(4)}, ${lon.toFixed(4)})` });
+    }
   };
 
   const roundCoord = (n: number) => Math.round(n * 10000) / 10000;
 
   if (loading) {
-    return <LoadingSpinner message="Building routable corridor road graph..." />;
+    return <LoadingSpinner message="Building routable Bengaluru city-wide road graph..." />;
   }
+
+  const filteredFacilities = hospitals.filter((h) => {
+    if (facilityFilter === 'all') return true;
+    return (h.properties?.category || '').toLowerCase() === facilityFilter;
+  });
 
   const rec = routeResult?.recommended_route;
   const alt = routeResult?.alternative_route;
@@ -127,17 +150,66 @@ export const EmergencyRouting: React.FC = () => {
             </div>
           )}
 
-          {/* Origin */}
+          {/* Map Click Mode */}
           <div className="text-xs">
-            <label className="block font-semibold text-slate-700 mb-1">Origin Point</label>
-            <div className="p-2.5 bg-sky-50/60 border border-sky-200 rounded-xl text-sky-950 font-medium">
-              📍 {origin.label}
+            <label className="block font-semibold text-slate-700 mb-1">Click Map to Set:</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setMapClickMode('origin')}
+                className={`py-1.5 px-2.5 rounded-xl font-semibold border transition-all ${
+                  mapClickMode === 'origin' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                📍 Origin Pin
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapClickMode('destination')}
+                className={`py-1.5 px-2.5 rounded-xl font-semibold border transition-all ${
+                  mapClickMode === 'destination' ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                🏁 Destination Pin
+              </button>
             </div>
           </div>
 
-          {/* Quick Hospital Destination Select */}
+          {/* Origin */}
           <div className="text-xs">
-            <label className="block font-semibold text-slate-700 mb-1">Emergency Hospital Destination</label>
+            <label className="block font-semibold text-slate-700 mb-1">Origin (Bengaluru-wide)</label>
+            <select
+              value={origin.label}
+              onChange={(e) => {
+                const found = BENGALURU_ORIGINS.find((o) => o.label === e.target.value);
+                if (found) setOrigin(found);
+              }}
+              className="w-full p-2 border border-slate-200 rounded-xl bg-white text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-sky-500 mb-1"
+            >
+              {!BENGALURU_ORIGINS.some((o) => o.label === origin.label) && (
+                <option value={origin.label}>{origin.label}</option>
+              )}
+              {BENGALURU_ORIGINS.map((o, i) => (
+                <option key={i} value={o.label}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Emergency Facility Destination */}
+          <div className="text-xs">
+            <div className="flex items-center justify-between mb-1">
+              <label className="font-semibold text-slate-700">Destination ({filteredFacilities.length} facilities)</label>
+              <select
+                value={facilityFilter}
+                onChange={(e) => setFacilityFilter(e.target.value)}
+                className="text-[11px] px-1.5 py-0.5 border border-slate-200 rounded-lg bg-slate-50 text-slate-700"
+              >
+                <option value="all">All ({hospitals.length})</option>
+                <option value="hospital">Hospitals</option>
+                <option value="clinic">Clinics</option>
+                <option value="fire_station">Fire Stations</option>
+              </select>
+            </div>
             <select
               value={destination.label}
               onChange={(e) => {
@@ -146,9 +218,12 @@ export const EmergencyRouting: React.FC = () => {
               }}
               className="w-full p-2 border border-slate-200 rounded-xl bg-white text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
             >
-              {hospitals.map((h, i) => (
+              {!filteredFacilities.some((h) => (h.properties?.name || '') === destination.label) && (
+                <option value={destination.label}>{destination.label}</option>
+              )}
+              {filteredFacilities.slice(0, 300).map((h, i) => (
                 <option key={i} value={h.properties?.name || ''}>
-                  {h.properties?.name || `Hospital #${i+1}`}
+                  {h.properties?.name || `Facility #${i+1}`} ({h.properties?.category || 'hospital'})
                 </option>
               ))}
             </select>
@@ -212,7 +287,7 @@ export const EmergencyRouting: React.FC = () => {
             <input
               type="range"
               min="0"
-              max="60"
+              max="120"
               step="5"
               value={rainfallMm}
               onChange={(e) => setRainfallMm(parseFloat(e.target.value))}

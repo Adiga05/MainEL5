@@ -1,639 +1,453 @@
-import React, { useState, useEffect } from 'react';
-import { scenarioService } from '../../services/scenarioService';
-import { gisService } from '../../services/gisService';
-import { InteractiveMap } from '../../maps/InteractiveMap';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MapContainer, TileLayer, Polyline, Marker, Popup, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
+import { CompactRoad, dataStore, HospitalFacility } from '../../services/dataStore';
+import { clientRouter, ComputedRoute } from '../../services/clientRouter';
+import { FastRoadCanvasLayer, FastEmergencyCentersLayer } from '../../maps/FastMapLayers';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 import {
-  Layers,
-  CloudRain,
   Play,
-  AlertTriangle,
-  Hospital,
-  MapPin,
+  Pause,
+  RotateCcw,
+  CloudRain,
+  Lock,
+  Unlock,
   Navigation,
-  ArrowRightLeft,
-  Clock,
-  ShieldCheck,
-  ShieldAlert,
-  Sliders,
-  CheckCircle2,
-  Compass
+  AlertTriangle,
+  Layers,
 } from 'lucide-react';
 
-interface LocationPreset {
-  id: string;
+interface Loc {
   name: string;
   lat: number;
   lon: number;
 }
 
+const ORIGIN_PRESETS: Loc[] = [
+  { name: 'Bommanahalli Junction', lat: 12.898, lon: 77.625 },
+  { name: 'Yelahanka New Town', lat: 13.099, lon: 77.584 },
+  { name: 'Kengeri Satellite Town', lat: 12.907, lon: 77.483 },
+  { name: 'Hebbal Flyover', lat: 13.035, lon: 77.597 },
+  { name: 'Majestic Bus Stand', lat: 12.977, lon: 77.572 },
+  { name: 'Whitefield ITPL', lat: 12.985, lon: 77.736 },
+];
+
+const DEST_PRESETS: Loc[] = [
+  { name: 'Sakra World Hospital (Bellandur)', lat: 12.933, lon: 77.688 },
+  { name: 'Victoria Hospital (City Market)', lat: 12.963, lon: 77.573 },
+  { name: 'Electronic City Phase 1', lat: 12.845, lon: 77.660 },
+  { name: 'Aster CMI Hospital (Hebbal)', lat: 13.054, lon: 77.591 },
+  { name: 'Manipal Hospital (Whitefield)', lat: 12.960, lon: 77.718 },
+  { name: 'BGS Global Hospital (Kengeri)', lat: 12.901, lon: 77.497 },
+];
+
+const vehicleIcon = L.divIcon({
+  className: 'custom-vehicle-marker',
+  html: `<div style="width:28px;height:28px;border-radius:9999px;background:linear-gradient(135deg,#f43f5e,#f59e0b);border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;color:white;font-size:14px;">🚑</div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+});
+
+const MapClickSetter: React.FC<{
+  mode: 'none' | 'origin' | 'dest';
+  onPick: (lat: number, lon: number) => void;
+}> = ({ mode, onPick }) => {
+  useMapEvents({
+    click(e) {
+      if (mode !== 'none') {
+        onPick(e.latlng.lat, e.latlng.lng);
+      }
+    },
+  });
+  return null;
+};
+
 export const ScenarioAnalysis: React.FC = () => {
-  const [scenarioType, setScenarioType] = useState('heavy');
-  const [rainfallMm, setRainfallMm] = useState(45);
-  const [result, setResult] = useState<any>(null);
-  const [running, setRunning] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [roads, setRoads] = useState<CompactRoad[]>([]);
+  const [hospitals, setHospitals] = useState<HospitalFacility[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Map click assignment mode: 'none' | 'origin' | 'destination'
-  const [mapClickMode, setMapClickMode] = useState<'none' | 'origin' | 'destination'>('none');
+  const [origin, setOrigin] = useState<Loc>(ORIGIN_PRESETS[0]);
+  const [dest, setDest] = useState<Loc>(DEST_PRESETS[0]);
+  const [clickMode, setClickMode] = useState<'none' | 'origin' | 'dest'>('none');
 
-  // Origin & Destination Presets for the Bommanahalli–Marathahalli corridor
-  const originPresets: LocationPreset[] = [
-    { id: 'bommanahalli', name: 'Bommanahalli Junction (NH-44)', lat: 12.898, lon: 77.625 },
-    { id: 'silkboard', name: 'Central Silk Board Junction', lat: 12.917, lon: 77.623 },
-    { id: 'bellandur', name: 'Bellandur EcoSpace (ORR)', lat: 12.926, lon: 77.676 },
-    { id: 'devarabee', name: 'Devarabeesanahalli (ORR)', lat: 12.936, lon: 77.690 },
-    { id: 'kalamandir', name: 'Kalamandir Marathahalli', lat: 12.956, lon: 77.701 },
-    { id: 'mahadevapura', name: 'Mahadevapura Ring Road', lat: 12.991, lon: 77.697 },
-  ];
+  const [rainfallMm, setRainfallMm] = useState<number>(10);
+  const [scenarioBlocked, setScenarioBlocked] = useState<Set<number>>(new Set());
+  const [manualBlockMode, setManualBlockMode] = useState<boolean>(false);
 
-  const destinationPresets: LocationPreset[] = [
-    { id: 'sakra', name: 'Sakra World Hospital (Devarabeesanahalli)', lat: 12.933, lon: 77.688 },
-    { id: 'manipal', name: 'Manipal Hospital (Sarjapur Road / ORR link)', lat: 12.923, lon: 77.671 },
-    { id: 'apollo', name: 'Apollo Clinic (Marathahalli)', lat: 12.954, lon: 77.703 },
-    { id: 'rainbow', name: 'Rainbow Children\'s Hospital (Marathahalli)', lat: 12.949, lon: 77.698 },
-    { id: 'brookefield', name: 'Brookefield Hospital', lat: 12.965, lon: 77.718 },
-  ];
+  // Layer Display Toggles
+  const [showRoadNetwork, setShowRoadNetwork] = useState<boolean>(true);
+  const [showEmergencyCenters, setShowEmergencyCenters] = useState<boolean>(false);
 
-  // Active Origin and Destination State
-  const [origin, setOrigin] = useState<LocationPreset>(originPresets[0]);
-  const [destination, setDestination] = useState<LocationPreset>(destinationPresets[0]);
-  const [enableRouting, setEnableRouting] = useState<boolean>(true);
+  const [routes, setRoutes] = useState<ComputedRoute[]>([]);
+  const [vehicleIdx, setVehicleIdx] = useState<number>(0);
+  const [isMoving, setIsMoving] = useState<boolean>(false);
+  const [rerouteNotice, setRerouteNotice] = useState<string | null>(null);
 
-  // Default roads and hospital layers
-  const [roads, setRoads] = useState<any[]>([]);
-  const [hospitals, setHospitals] = useState<any[]>([]);
+  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    async function initData() {
-      try {
-        const [rRes, hRes] = await Promise.all([
-          gisService.getRoadRisk(0.0),
-          gisService.getHospitals()
-        ]);
-        setRoads(rRes?.features || []);
-        setHospitals(hRes?.features || []);
-      } catch (err) {
-        console.error('Failed to prefetch map layers:', err);
-      }
+    async function init() {
+      const [rds, hosps] = await Promise.all([
+        dataStore.getRoads(),
+        dataStore.getHospitals(),
+      ]);
+      setRoads(rds);
+      setHospitals(hosps);
+      setScenarioBlocked(dataStore.getManualBlockedRoadIds());
+      setLoading(false);
     }
-    initData();
+    init();
   }, []);
 
-  const scenariosPresets = [
-    { id: 'moderate', name: 'Moderate Monsoon Shower (20 mm/h)', rain: 20 },
-    { id: 'heavy', name: 'Intense Monsoon Downpour (45 mm/h)', rain: 45 },
-    { id: 'extreme', name: 'Extreme Cloudburst Event (80 mm/h)', rain: 80 },
-  ];
+  const computeRouteFrom = useCallback(
+    (
+      startPt: { lat: number; lon: number },
+      rain: number,
+      blockedSet: Set<number>,
+      reason?: string
+    ) => {
+      if (roads.length === 0) return;
+      const computed = clientRouter.findRoutes(roads, startPt, dest, blockedSet, rain);
+      setRoutes(computed);
+      setVehicleIdx(0);
+      if (reason) setRerouteNotice(reason);
+    },
+    [roads, dest]
+  );
 
-  const handleSelectPreset = (p: any) => {
-    setScenarioType(p.id);
-    setRainfallMm(p.rain);
-  };
-
-  const handleSwapPoints = () => {
-    const temp = { ...origin };
-    setOrigin({ ...destination });
-    setDestination(temp);
-  };
-
-  const handleMapClick = (lat: number, lon: number) => {
-    const roundedLat = Math.round(lat * 10000) / 10000;
-    const roundedLon = Math.round(lon * 10000) / 10000;
-
-    if (mapClickMode === 'origin') {
-      setOrigin({
-        id: 'custom_origin',
-        name: `Custom Origin (${roundedLat}, ${roundedLon})`,
-        lat: roundedLat,
-        lon: roundedLon
-      });
-      setMapClickMode('none');
-    } else if (mapClickMode === 'destination') {
-      setDestination({
-        id: 'custom_dest',
-        name: `Custom Destination (${roundedLat}, ${roundedLon})`,
-        lat: roundedLat,
-        lon: roundedLon
-      });
-      setMapClickMode('none');
+  useEffect(() => {
+    if (!loading && roads.length > 0) {
+      setIsMoving(false);
+      setRerouteNotice(null);
+      computeRouteFrom(origin, rainfallMm, scenarioBlocked);
     }
-  };
+  }, [loading, origin, dest]);
 
-  const handleRunSimulation = async () => {
-    setRunning(true);
-    setErrorMsg(null);
-    try {
-      const payload: any = {
-        scenario_name: `Simulated Scenario: ${rainfallMm} mm/h Event`,
-        rainfall_1h_mm: rainfallMm,
-        rainfall_3h_mm: rainfallMm * 1.5,
-        description: 'Municipal what-if stress test for emergency corridor resilience'
-      };
-
-      if (enableRouting) {
-        payload.origin_lon = origin.lon;
-        payload.origin_lat = origin.lat;
-        payload.dest_lon = destination.lon;
-        payload.dest_lat = destination.lat;
-        payload.origin_name = origin.name;
-        payload.dest_name = destination.name;
-      }
-
-      const res = await scenarioService.runScenario(payload);
-      setResult(res);
-    } catch (err: any) {
-      console.error('Failed to run scenario:', err);
-      setErrorMsg(err.response?.data?.detail || 'Simulation execution encountered an error. Please try again.');
-    } finally {
-      setRunning(false);
+  const activeRoute = routes[0];
+  const vehicleCoord: [number, number] = useMemo(() => {
+    if (!activeRoute || activeRoute.coords.length === 0) {
+      return [origin.lat, origin.lon];
     }
+    const idx = Math.min(vehicleIdx, activeRoute.coords.length - 1);
+    const [lon, lat] = activeRoute.coords[idx];
+    return [lat, lon];
+  }, [activeRoute, vehicleIdx, origin]);
+
+  useEffect(() => {
+    if (!isMoving || !activeRoute || activeRoute.coords.length <= 1) {
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      return;
+    }
+    timerRef.current = window.setInterval(() => {
+      setVehicleIdx((prev) => {
+        if (prev >= activeRoute.coords.length - 1) {
+          setIsMoving(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 150);
+    return () => {
+      if (timerRef.current) window.clearInterval(timerRef.current);
+    };
+  }, [isMoving, activeRoute]);
+
+  const handleRainfallChange = (newRain: number) => {
+    setRainfallMm(newRain);
+    const currentPos = { lat: vehicleCoord[0], lon: vehicleCoord[1] };
+    computeRouteFrom(
+      currentPos,
+      newRain,
+      scenarioBlocked,
+      `Rainfall updated to ${newRain} mm — map updated & optimal route recalculated from vehicle's current position!`
+    );
   };
 
-  const routeComp = result?.route_comparison;
+  const handleToggleScenarioRoadBlock = useCallback(
+    (roadId: number) => {
+      setScenarioBlocked((prev) => {
+        const next = new Set(prev);
+        const action = next.has(roadId) ? 'unblocked' : 'blocked';
+        if (next.has(roadId)) next.delete(roadId);
+        else next.add(roadId);
+        dataStore.setManualBlockedRoadIds(next);
+
+        const currentPos = { lat: vehicleCoord[0], lon: vehicleCoord[1] };
+        const computed = clientRouter.findRoutes(roads, currentPos, dest, next, rainfallMm);
+        setRoutes(computed);
+        setVehicleIdx(0);
+        setRerouteNotice(`Road #${roadId} manually ${action} — optimal route recalculated!`);
+        return next;
+      });
+    },
+    [roads, dest, rainfallMm, vehicleCoord]
+  );
+
+  const getRoadRainMm = useCallback(() => rainfallMm, [rainfallMm]);
+
+  const handleReset = () => {
+    setIsMoving(false);
+    setRerouteNotice(null);
+    computeRouteFrom(origin, rainfallMm, scenarioBlocked);
+  };
+
+  const blockedRainCount = useMemo(() => {
+    if (rainfallMm <= 0) return 0;
+    return roads.filter((r) => rainfallMm >= r.th).length;
+  }, [roads, rainfallMm]);
+
+  if (loading) {
+    return <LoadingSpinner message="Loading Bengaluru Scenario Simulation Engine..." />;
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner with Academic Disclaimer */}
-      <div className="bg-white/95 p-5 rounded-2xl border border-sky-100 shadow-xs backdrop-blur-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-pink-100/90 border border-pink-300 flex items-center justify-center text-pink-600 shadow-2xs">
-              <Layers className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-800">
-                What-If Flood Stress Testing & Scenario Simulation
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Simulate intense precipitation events and infrastructure failures to test emergency network resilience
-              </p>
-            </div>
-          </div>
-          <span className="self-start sm:self-auto px-3 py-1 bg-amber-50 text-amber-800 border border-amber-300 font-bold text-[11px] rounded-full shadow-2xs">
-            DEMO / SIMULATED SCENARIO
-          </span>
-        </div>
-      </div>
-
-      {/* Control Panel: Simulation Weather + Origin & Destination Selection */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column: Weather Intensity Setup (5 cols) */}
-        <div className="lg:col-span-5 bg-white/95 p-5 rounded-2xl border border-sky-100 shadow-xs space-y-4">
-          <div className="flex items-center space-x-2 text-xs font-bold text-sky-800 uppercase tracking-wider">
-            <CloudRain className="w-4 h-4 text-sky-600" />
-            <span>1. Rainfall Stress Parameters</span>
-          </div>
-
-          {/* Preset Buttons */}
-          <div className="space-y-2">
-            {scenariosPresets.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handleSelectPreset(p)}
-                className={`w-full p-3 rounded-xl border text-left transition-all ${
-                  scenarioType === p.id
-                    ? 'border-sky-300 bg-sky-50 text-sky-900 ring-2 ring-sky-200 font-semibold shadow-2xs'
-                    : 'border-slate-200/80 hover:border-sky-200 hover:bg-slate-50/60 bg-white text-slate-700'
-                }`}
-              >
-                <div className="flex justify-between items-center text-xs">
-                  <span>{p.name}</span>
-                  <span className="font-bold text-sky-700">{p.rain} mm/h</span>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Custom Rainfall Slider */}
-          <div className="pt-2 border-t border-slate-100">
-            <div className="flex justify-between items-center text-xs mb-1.5">
-              <span className="font-semibold text-slate-700">Simulated Rainfall Intensity:</span>
-              <span className="font-bold text-sky-700 px-2 py-0.5 bg-sky-50 rounded-md border border-sky-200">
-                {rainfallMm} mm/hour
-              </span>
-            </div>
-            <input
-              type="range"
-              min="10"
-              max="120"
-              step="5"
-              value={rainfallMm}
-              onChange={(e) => {
-                setRainfallMm(parseInt(e.target.value));
-                setScenarioType('custom');
-              }}
-              className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-sky-600"
-            />
-            <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-              <span>10 mm/h (Light)</span>
-              <span>60 mm/h (Severe)</span>
-              <span>120 mm/h (Extreme)</span>
-            </div>
-          </div>
+    <div className="space-y-4">
+      <div className="bg-white/95 rounded-2xl p-4 shadow-md border border-sky-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            Scenario Analysis — Dynamic Vehicle Routing &amp; Midway Rerouting
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Animate the vehicle along the route. Increase rainfall midway or manually block a road to see live rerouting.
+          </p>
         </div>
 
-        {/* Right Column: Origin & Destination Routing Configuration (7 cols) */}
-        <div className="lg:col-span-7 bg-white/95 p-5 rounded-2xl border border-sky-100 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2 text-xs font-bold text-pink-800 uppercase tracking-wider">
-              <Navigation className="w-4 h-4 text-pink-600" />
-              <span>2. Emergency Trip Endpoints (Starting Point & Destination)</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleSwapPoints}
-              title="Swap starting point and destination"
-              className="px-2.5 py-1 text-xs text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg flex items-center space-x-1 transition-colors"
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5" />
-              <span>Swap</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Origin Card */}
-            <div className="p-3.5 rounded-xl border border-sky-200 bg-sky-50/50 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-sky-900 flex items-center">
-                  <MapPin className="w-3.5 h-3.5 mr-1 text-sky-600" />
-                  Starting Point (Origin)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMapClickMode(mapClickMode === 'origin' ? 'none' : 'origin')}
-                  className={`px-2 py-0.5 text-[10px] rounded-md font-semibold transition-all ${
-                    mapClickMode === 'origin'
-                      ? 'bg-sky-600 text-white shadow-2xs'
-                      : 'bg-white text-sky-700 border border-sky-300 hover:bg-sky-100'
-                  }`}
-                >
-                  {mapClickMode === 'origin' ? 'Click Map Now' : 'Pin on Map'}
-                </button>
-              </div>
-
-              {/* Origin Dropdown */}
-              <select
-                value={origin.id}
-                onChange={(e) => {
-                  const sel = originPresets.find((p) => p.id === e.target.value);
-                  if (sel) setOrigin(sel);
-                }}
-                className="w-full text-xs p-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
-              >
-                {originPresets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-                {origin.id === 'custom_origin' && (
-                  <option value="custom_origin">{origin.name}</option>
-                )}
-              </select>
-
-              {/* Coordinates Display */}
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div>
-                  <span className="text-slate-500 text-[10px]">Latitude:</span>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    value={origin.lat}
-                    onChange={(e) =>
-                      setOrigin({
-                        ...origin,
-                        id: 'custom_origin',
-                        lat: parseFloat(e.target.value) || 0
-                      })
-                    }
-                    className="w-full p-1 bg-white border border-sky-200 rounded text-slate-800 font-mono text-[11px]"
-                  />
-                </div>
-                <div>
-                  <span className="text-slate-500 text-[10px]">Longitude:</span>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    value={origin.lon}
-                    onChange={(e) =>
-                      setOrigin({
-                        ...origin,
-                        id: 'custom_origin',
-                        lon: parseFloat(e.target.value) || 0
-                      })
-                    }
-                    className="w-full p-1 bg-white border border-sky-200 rounded text-slate-800 font-mono text-[11px]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Destination Card */}
-            <div className="p-3.5 rounded-xl border border-pink-200 bg-pink-50/50 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-pink-900 flex items-center">
-                  <Hospital className="w-3.5 h-3.5 mr-1 text-pink-600" />
-                  Destination (Target Hub)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMapClickMode(mapClickMode === 'destination' ? 'none' : 'destination')}
-                  className={`px-2 py-0.5 text-[10px] rounded-md font-semibold transition-all ${
-                    mapClickMode === 'destination'
-                      ? 'bg-pink-600 text-white shadow-2xs'
-                      : 'bg-white text-pink-700 border border-pink-300 hover:bg-pink-100'
-                  }`}
-                >
-                  {mapClickMode === 'destination' ? 'Click Map Now' : 'Pin on Map'}
-                </button>
-              </div>
-
-              {/* Destination Dropdown */}
-              <select
-                value={destination.id}
-                onChange={(e) => {
-                  const sel = destinationPresets.find((p) => p.id === e.target.value);
-                  if (sel) setDestination(sel);
-                }}
-                className="w-full text-xs p-2 bg-white border border-pink-200 rounded-lg text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-pink-500"
-              >
-                {destinationPresets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-                {destination.id === 'custom_dest' && (
-                  <option value="custom_dest">{destination.name}</option>
-                )}
-              </select>
-
-              {/* Coordinates Display */}
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div>
-                  <span className="text-slate-500 text-[10px]">Latitude:</span>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    value={destination.lat}
-                    onChange={(e) =>
-                      setDestination({
-                        ...destination,
-                        id: 'custom_dest',
-                        lat: parseFloat(e.target.value) || 0
-                      })
-                    }
-                    className="w-full p-1 bg-white border border-pink-200 rounded text-slate-800 font-mono text-[11px]"
-                  />
-                </div>
-                <div>
-                  <span className="text-slate-500 text-[10px]">Longitude:</span>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    value={destination.lon}
-                    onChange={(e) =>
-                      setDestination({
-                        ...destination,
-                        id: 'custom_dest',
-                        lon: parseFloat(e.target.value) || 0
-                      })
-                    }
-                    className="w-full p-1 bg-white border border-pink-200 rounded text-slate-800 font-mono text-[11px]"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Map click helper alert if active */}
-          {mapClickMode !== 'none' && (
-            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center space-x-2 animate-pulse">
-              <Compass className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                Interactive Map Click Active: Click anywhere on the map below to place the{' '}
-                <strong>{mapClickMode === 'origin' ? 'Starting Point' : 'Destination'}</strong>.
-              </span>
-            </div>
-          )}
-
-          {/* Simulation Run Button */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handleRunSimulation}
-            disabled={running}
-            className="w-full py-3 bg-gradient-to-r from-sky-600 via-sky-700 to-pink-600 hover:from-sky-700 hover:to-pink-700 text-white font-bold rounded-xl text-xs flex items-center justify-center space-x-2 transition-all shadow-md disabled:opacity-50"
+            onClick={() => setIsMoving((m) => !m)}
+            disabled={!activeRoute}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center space-x-1.5 shadow-sm"
           >
-            {running ? (
-              <LoadingSpinner message="Simulating pluvial inundation and emergency routing..." />
-            ) : (
-              <>
-                <Play className="w-4 h-4 fill-white" />
-                <span>Execute Scenario Simulation with Origin & Destination</span>
-              </>
-            )}
+            {isMoving ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{isMoving ? 'Pause Vehicle' : 'Start Vehicle'}</span>
+          </button>
+
+          <button
+            onClick={handleReset}
+            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center space-x-1.5 border border-slate-200"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+
+          <button
+            onClick={() => setManualBlockMode((v) => !v)}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center space-x-1.5 border ${
+              manualBlockMode
+                ? 'bg-rose-600 text-white border-transparent'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {manualBlockMode ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+            <span>{manualBlockMode ? 'Block Road Mode: ON' : 'Block Road Mode: OFF'}</span>
           </button>
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="p-4 rounded-xl bg-pink-50 border border-pink-200 text-xs text-pink-700 flex items-center space-x-2">
-          <AlertTriangle className="w-4 h-4 text-pink-600 shrink-0" />
-          <span>{errorMsg}</span>
+      {rerouteNotice && (
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-semibold text-amber-900 flex items-center space-x-2 shadow-xs">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{rerouteNotice}</span>
         </div>
       )}
 
-      {/* Simulation Results Display */}
-      {result && (
-        <div className="space-y-6">
-          {/* 1. Dedicated Origin to Destination Route Impact Card */}
-          {routeComp && (
-            <div className="bg-gradient-to-br from-pink-50/70 via-white to-sky-50/70 p-5 rounded-2xl border border-pink-200 shadow-sm space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-pink-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-800 flex items-center space-x-2">
-                    <Navigation className="w-4 h-4 text-pink-600" />
-                    <span>Simulated Emergency Route Accessibility Impact</span>
-                  </h3>
-                  <div className="flex items-center space-x-2 text-xs text-slate-600 mt-1">
-                    <span className="font-semibold text-sky-800">📍 {routeComp.origin_name}</span>
-                    <span className="text-slate-400">➔</span>
-                    <span className="font-semibold text-pink-800">🎯 {routeComp.dest_name}</span>
-                  </div>
-                </div>
+      {/* Map Layer Display Bar */}
+      <div className="bg-white/95 rounded-2xl px-4 py-2.5 shadow-xs border border-sky-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center space-x-2 font-bold text-slate-700">
+          <Layers className="w-4 h-4 text-sky-600" />
+          <span>Map Display Layers:</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 cursor-pointer font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              checked={showRoadNetwork}
+              onChange={(e) => setShowRoadNetwork(e.target.checked)}
+              className="accent-sky-600"
+            />
+            <span>Road Network</span>
+          </label>
+          <label className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-pink-50 border border-pink-200 cursor-pointer font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              checked={showEmergencyCenters}
+              onChange={(e) => setShowEmergencyCenters(e.target.checked)}
+              className="accent-pink-600"
+            />
+            <span>Emergency Centers ({hospitals.length.toLocaleString()})</span>
+          </label>
+        </div>
+      </div>
 
-                <div className="flex items-center space-x-2">
-                  {routeComp.rerouted_for_safety ? (
-                    <span className="px-3 py-1 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[11px] rounded-full flex items-center space-x-1 shadow-2xs">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Rerouted via Safe Alternative</span>
-                    </span>
-                  ) : (
-                    <span className="px-3 py-1 bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[11px] rounded-full flex items-center space-x-1 shadow-2xs">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
-                      <span>Traversing Waterlogged Corridor</span>
-                    </span>
-                  )}
-                </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-4 bg-white/95 rounded-2xl p-4 shadow-sm border border-sky-100 space-y-4">
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <label className="font-bold text-slate-700">Source Location</label>
+              <button
+                onClick={() => setClickMode(clickMode === 'origin' ? 'none' : 'origin')}
+                className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
+                  clickMode === 'origin' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                {clickMode === 'origin' ? 'Click Map Now...' : 'Pick on Map'}
+              </button>
+            </div>
+            <select
+              value={origin.name}
+              onChange={(e) => {
+                const found = ORIGIN_PRESETS.find((o) => o.name === e.target.value);
+                if (found) setOrigin(found);
+              }}
+              className="w-full p-2 border border-slate-200 rounded-xl bg-slate-50 text-slate-800"
+            >
+              {!ORIGIN_PRESETS.some((o) => o.name === origin.name) && (
+                <option value={origin.name}>{origin.name}</option>
+              )}
+              {ORIGIN_PRESETS.map((o) => (
+                <option key={o.name} value={o.name}>{o.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <label className="font-bold text-slate-700">Destination</label>
+              <button
+                onClick={() => setClickMode(clickMode === 'dest' ? 'none' : 'dest')}
+                className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
+                  clickMode === 'dest' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700'
+                }`}
+              >
+                {clickMode === 'dest' ? 'Click Map Now...' : 'Pick on Map'}
+              </button>
+            </div>
+            <select
+              value={dest.name}
+              onChange={(e) => {
+                const found = DEST_PRESETS.find((d) => d.name === e.target.value);
+                if (found) setDest(found);
+              }}
+              className="w-full p-2 border border-slate-200 rounded-xl bg-slate-50 text-slate-800"
+            >
+              {!DEST_PRESETS.some((d) => d.name === dest.name) && (
+                <option value={dest.name}>{dest.name}</option>
+              )}
+              {DEST_PRESETS.map((d) => (
+                <option key={d.name} value={d.name}>{d.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-900 flex items-center">
+                <CloudRain className="w-4 h-4 mr-1.5 text-sky-600" />
+                Rainfall Intensity
+              </span>
+              <span className="px-2 py-0.5 rounded-lg bg-sky-600 text-white font-bold">
+                {rainfallMm} mm
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={rainfallMm}
+              onChange={(e) => handleRainfallChange(Number(e.target.value))}
+              className="w-full accent-sky-600 cursor-pointer"
+            />
+            <div className="flex justify-between text-[10px] text-slate-600">
+              <span>{blockedRainCount} roads flooded</span>
+              <span>{scenarioBlocked.size} manual blocks</span>
+            </div>
+          </div>
+
+          {activeRoute && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5 text-xs">
+              <div className="font-bold text-emerald-900 flex items-center justify-between">
+                <span className="flex items-center"><Navigation className="w-3.5 h-3.5 mr-1.5" />{activeRoute.name}</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px]">
+                  {Math.round((vehicleIdx / Math.max(1, activeRoute.coords.length - 1)) * 100)}%
+                </span>
               </div>
-
-              {/* Metrics Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="bg-white p-3 rounded-xl border border-sky-100 shadow-2xs">
-                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Baseline Travel Time</span>
-                  <div className="text-xl font-bold text-sky-900 mt-1">
-                    {routeComp.baseline_time_min} <span className="text-xs font-normal text-slate-500">mins</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400">Dry-weather conditions</span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-pink-100 shadow-2xs">
-                  <span className="text-[10px] text-pink-600 uppercase font-semibold">Simulated Flood Time</span>
-                  <div className="text-xl font-bold text-pink-700 mt-1">
-                    {routeComp.scenario_time_min} <span className="text-xs font-normal text-slate-500">mins</span>
-                  </div>
-                  <span className="text-[10px] text-pink-600">Under {result.parameters.rainfall_1h_mm} mm/h</span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-amber-100 shadow-2xs">
-                  <span className="text-[10px] text-amber-700 uppercase font-semibold">Added Water Delay</span>
-                  <div className="text-xl font-bold text-amber-600 mt-1">
-                    +{routeComp.added_delay_min} <span className="text-xs font-normal text-slate-500">mins</span>
-                  </div>
-                  <span className="text-[10px] text-amber-600">Transit obstruction delay</span>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-emerald-100 shadow-2xs">
-                  <span className="text-[10px] text-emerald-700 uppercase font-semibold">Transit Distance</span>
-                  <div className="text-xl font-bold text-emerald-800 mt-1">
-                    {routeComp.scenario_distance_km} <span className="text-xs font-normal text-slate-500">km</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400">Baseline: {routeComp.baseline_distance_km} km</span>
-                </div>
-              </div>
-
-              {/* Visual Route Legend */}
-              <div className="flex flex-wrap items-center gap-4 text-xs pt-2 border-t border-slate-100 text-slate-700">
-                <div className="flex items-center space-x-2">
-                  <span className="w-5 h-1.5 rounded-full bg-pink-600 inline-block shadow-2xs"></span>
-                  <span className="font-medium text-pink-900">Simulated Safe Flood Route</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <span className="w-5 h-1.5 rounded-full bg-sky-500 inline-block border border-sky-600 border-dashed"></span>
-                  <span className="font-medium text-sky-900">Baseline Shortest Route</span>
-                </div>
-                <div className="flex items-center space-x-2 text-slate-500 text-[11px]">
-                  <span>📍 Origin: Sky Blue Pin</span>
-                  <span>•</span>
-                  <span>🎯 Destination: Pink Pin</span>
-                </div>
+              <div className="flex justify-between text-slate-700 font-semibold">
+                <span>Distance: {activeRoute.distanceKm} km</span>
+                <span>ETA: {activeRoute.durationMin} min</span>
               </div>
             </div>
           )}
+        </div>
 
-          {/* 2. Corridor High-Level Statistical Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-gradient-to-br from-sky-50 to-white p-4 rounded-2xl border border-sky-200 shadow-xs">
-              <span className="text-xs text-sky-800 uppercase font-semibold">Baseline High-Risk Roads</span>
-              <div className="text-2xl font-bold text-sky-950 mt-1">
-                {(result.baseline_summary.high || 0) + (result.baseline_summary.very_high || 0)}
-              </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">Dry-weather conditions</p>
-            </div>
-
-            <div className="bg-gradient-to-br from-pink-50 to-white p-4 rounded-2xl border border-pink-200 shadow-xs">
-              <span className="text-xs text-pink-800 uppercase font-semibold">Scenario High-Risk Roads</span>
-              <div className="text-2xl font-bold text-pink-700 mt-1">
-                {(result.scenario_summary.high || 0) + (result.scenario_summary.very_high || 0)}
-              </div>
-              <p className="text-[11px] text-pink-600 mt-0.5">
-                Under {result.parameters.rainfall_1h_mm} mm/h downpour
-              </p>
-            </div>
-
-            <div className="bg-gradient-to-br from-amber-50 to-white p-4 rounded-2xl border border-amber-200 shadow-xs">
-              <span className="text-xs text-amber-800 uppercase font-semibold">Newly Disrupted Links</span>
-              <div className="text-2xl font-bold text-amber-600 mt-1">
-                +{result.newly_vulnerable_segments} Segments
-              </div>
-              <p className="text-[11px] text-amber-700 mt-0.5">Requiring emergency bypass</p>
-            </div>
-          </div>
-
-          {/* 3. Hospital Accessibility Impact List */}
-          <div className="bg-white/95 rounded-2xl border border-sky-100 p-5 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center space-x-2">
-              <Hospital className="w-4 h-4 text-pink-600" />
-              <span>Simulated Impact on Emergency Hospital Transit Times</span>
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {result.hospital_accessibility_impact?.map((h: any, idx: number) => (
-                <div
-                  key={idx}
-                  className="p-3.5 rounded-xl border border-sky-100 bg-gradient-to-br from-slate-50/60 to-sky-50/30 text-xs space-y-1.5 shadow-2xs"
-                >
-                  <div className="font-semibold text-slate-900">{h.hospital_name}</div>
-                  <div className="flex justify-between text-slate-600 pt-1 border-t border-slate-200/60">
-                    <span>Normal Travel Time:</span>
-                    <span>{h.normal_travel_time_min} mins</span>
-                  </div>
-                  <div className="flex justify-between font-bold text-pink-700">
-                    <span>Scenario Travel Time:</span>
-                    <span>{h.scenario_travel_time_min} mins</span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 pt-1">
-                    <span className="font-medium text-slate-700">Key Bottleneck:</span>{' '}
-                    {h.critical_access_bottleneck}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 4. Scenario Map with Routes and Pins */}
-          <div className="bg-white/95 p-4 rounded-2xl border border-sky-100 shadow-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700">
-                Interactive Corridor Simulation Map (Bommanahalli–Marathahalli)
-              </span>
-              <span className="text-[11px] text-slate-400">
-                Click map when 'Pin on Map' is active to re-position endpoints
-              </span>
-            </div>
-            <InteractiveMap
-              height="580px"
-              roads={result.road_network?.features || roads}
-              hospitals={hospitals}
-              activeRoute={result.simulated_route}
-              alternativeRoute={result.baseline_route}
-              origin={{ lat: origin.lat, lon: origin.lon, label: origin.name }}
-              destination={{ lat: destination.lat, lon: destination.lon, label: destination.name }}
-              onMapClick={handleMapClick}
+        <div className="lg:col-span-8 bg-white rounded-2xl overflow-hidden shadow-lg border border-sky-100">
+          <MapContainer
+            center={[12.971, 77.594]}
+            zoom={11}
+            preferCanvas={true}
+            style={{ height: '560px', width: '100%' }}
+          >
+            <TileLayer
+              attribution="&copy; OpenStreetMap contributors"
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-          </div>
-        </div>
-      )}
+            <MapClickSetter
+              mode={clickMode}
+              onPick={(lat, lon) => {
+                if (clickMode === 'origin') {
+                  setOrigin({ name: `Custom Origin (${lat.toFixed(3)}, ${lon.toFixed(3)})`, lat, lon });
+                } else if (clickMode === 'dest') {
+                  setDest({ name: `Custom Dest (${lat.toFixed(3)}, ${lon.toFixed(3)})`, lat, lon });
+                }
+                setClickMode('none');
+              }}
+            />
 
-      {/* Map placeholder before simulation runs */}
-      {!result && (
-        <div className="bg-white/95 p-4 rounded-2xl border border-sky-100 shadow-xs space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-700">
-              Interactive Corridor Baseline Map (Bommanahalli–Marathahalli)
-            </span>
-            <span className="text-[11px] text-sky-700 font-medium">
-              Click 'Pin on Map' above to set custom origin or destination pins
-            </span>
-          </div>
-          <InteractiveMap
-            height="550px"
-            roads={roads}
-            hospitals={hospitals}
-            origin={{ lat: origin.lat, lon: origin.lon, label: origin.name }}
-            destination={{ lat: destination.lat, lon: destination.lon, label: destination.name }}
-            onMapClick={handleMapClick}
-          />
+            <FastRoadCanvasLayer
+              roads={roads}
+              visible={showRoadNetwork}
+              manualBlocked={scenarioBlocked}
+              getRoadRainMm={getRoadRainMm}
+              manualBlockMode={manualBlockMode}
+              onToggleBlock={handleToggleScenarioRoadBlock}
+              dimmed={true}
+            />
+
+            <FastEmergencyCentersLayer
+              facilities={hospitals}
+              visible={showEmergencyCenters}
+              onSelectDestination={(f) => setDest({ name: f.name, lat: f.lat, lon: f.lon })}
+            />
+
+            {routes[1] && (
+              <Polyline
+                positions={routes[1].coords.map(([lon, lat]) => [lat, lon] as [number, number])}
+                pathOptions={{ color: '#06b6d4', weight: 4, dashArray: '6 6', opacity: 0.75 }}
+              />
+            )}
+
+            {activeRoute && (
+              <Polyline
+                positions={activeRoute.coords.map(([lon, lat]) => [lat, lon] as [number, number])}
+                pathOptions={{ color: '#2563eb', weight: 6, opacity: 0.95 }}
+              />
+            )}
+
+            <Marker position={[dest.lat, dest.lon]}>
+              <Popup>Destination: {dest.name}</Popup>
+            </Marker>
+
+            <Marker position={vehicleCoord} icon={vehicleIcon}>
+              <Popup>
+                <div className="text-xs font-bold">
+                  Emergency Vehicle ({isMoving ? 'In Transit' : 'Stopped'})
+                </div>
+              </Popup>
+            </Marker>
+          </MapContainer>
         </div>
-      )}
+      </div>
     </div>
   );
 };

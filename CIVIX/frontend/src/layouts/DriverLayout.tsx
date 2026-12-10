@@ -1,31 +1,35 @@
 import React from 'react';
 import { Outlet, NavLink } from 'react-router-dom';
 import { Header } from '../components/Header';
-import { Navigation2, AlertCircle, Map, ShieldAlert } from 'lucide-react';
+import { Navigation2, Map, ShieldAlert } from 'lucide-react';
 
 export const DriverLayout: React.FC = () => {
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-800">
+    <div
+      className="min-h-screen flex flex-col text-slate-800"
+      style={{
+        background: 'linear-gradient(135deg, #e0f2fe 0%, #fce7f3 50%, #dcfce7 100%)',
+      }}
+    >
       <Header currentRole="driver" />
 
-      {/* Driver Sub-Navigation Pill Bar */}
-      <div className="bg-white border-b border-slate-200 px-6 py-2.5 flex items-center justify-between shadow-2xs">
+      <div className="bg-white/80 backdrop-blur-md border-b border-rose-200/70 px-6 py-2.5 flex items-center justify-between shadow-2xs">
         <div className="flex items-center space-x-2 text-xs">
           <span className="font-semibold text-slate-700 flex items-center">
-            <ShieldAlert className="w-4 h-4 text-sky-600 mr-1.5" />
+            <ShieldAlert className="w-4 h-4 text-rose-600 mr-1.5" />
             Emergency Responder Interface
           </span>
           <span className="text-slate-300">|</span>
-          <span className="text-slate-500">Live Traffic & Flood Risk Navigation</span>
+          <span className="text-slate-500">Live Bengaluru Optimal Navigation</span>
         </div>
 
-        <div className="flex space-x-1">
+        <div className="flex space-x-1.5">
           <NavLink
             to="/driver/routing"
             className={({ isActive }) =>
-              `flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              `flex items-center px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                 isActive
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-xs'
                   : 'text-slate-600 hover:bg-slate-100'
               }`
             }
@@ -37,29 +41,15 @@ export const DriverLayout: React.FC = () => {
           <NavLink
             to="/driver/map"
             className={({ isActive }) =>
-              `flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              `flex items-center px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                 isActive
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-xs'
                   : 'text-slate-600 hover:bg-slate-100'
               }`
             }
           >
             <Map className="w-3.5 h-3.5 mr-1.5" />
             Live Risk Map
-          </NavLink>
-
-          <NavLink
-            to="/driver/report"
-            className={({ isActive }) =>
-              `flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                isActive
-                  ? 'bg-rose-600 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`
-            }
-          >
-            <AlertCircle className="w-3.5 h-3.5 mr-1.5" />
-            Report Road Hazard
           </NavLink>
         </div>
       </div>
@@ -70,4 +60,3 @@ export const DriverLayout: React.FC = () => {
     </div>
   );
 };
-

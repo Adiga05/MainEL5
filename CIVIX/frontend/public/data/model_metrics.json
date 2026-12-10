@@ -1,0 +1,86 @@
+{
+  "version": "3.0.0-bengaluru-9segments",
+  "trained_at": "2026-12-10T10:42:22.247485+00:00",
+  "total_samples": 1171392,
+  "train_samples": 878544,
+  "test_samples": 292848,
+  "blocked_samples": 290057,
+  "passable_samples": 881335,
+  "active_model": "xgboost",
+  "models": {
+    "random_forest": {
+      "name": "Random Forest Benchmark",
+      "accuracy": 0.9743,
+      "precision": 0.9111,
+      "recall": 0.9931,
+      "f1_score": 0.9503,
+      "roc_auc": 0.9956,
+      "confusion_matrix": [
+        [
+          213310,
+          7024
+        ],
+        [
+          503,
+          72011
+        ]
+      ]
+    },
+    "xgboost": {
+      "name": "XGBoost Classifier",
+      "accuracy": 0.9756,
+      "precision": 0.9228,
+      "recall": 0.9839,
+      "f1_score": 0.9523,
+      "roc_auc": 0.9959,
+      "confusion_matrix": [
+        [
+          214362,
+          5972
+        ],
+        [
+          1169,
+          71345
+        ]
+      ]
+    }
+  },
+  "feature_importances": [
+    {
+      "feature": "rainfall_mm",
+      "importance": 0.8889
+    },
+    {
+      "feature": "dist_vulnerable_m",
+      "importance": 0.0394
+    },
+    {
+      "feature": "dist_low_lying_m",
+      "importance": 0.0362
+    },
+    {
+      "feature": "dist_flood_prone_m",
+      "importance": 0.0244
+    },
+    {
+      "feature": "road_type_factor",
+      "importance": 0.0058
+    },
+    {
+      "feature": "dist_secondary_drain_m",
+      "importance": 0.0037
+    },
+    {
+      "feature": "dist_primary_drain_m",
+      "importance": 0.0007
+    },
+    {
+      "feature": "drains_count_50m",
+      "importance": 0.0006
+    },
+    {
+      "feature": "dist_tertiary_drain_m",
+      "importance": 0.0004
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""Run ML training pipeline to pre-train XGBoost and Random Forest models and save artifacts."""
+"""Run ML training pipeline to pre-train XGBoost and Random Forest models for Bengaluru road flood blockage prediction."""
 
 import sys
 from pathlib import Path
@@ -18,14 +18,16 @@ from app.ml.train_pipeline import run_training_pipeline  # type: ignore[import-u
 def main():
     print("=" * 72)
     print("Urban Flood Risk and Emergency Accessibility System - ML Model Training")
-    print("Corridor: Bommanahalli–Marathahalli, Bengaluru")
+    print("Study Area: Bengaluru Urban District")
     print("=" * 72)
 
-    print("\n1. Fetching corridor road network features with spatial proximity indicators...")
-    roads_fc = get_road_risk(rainfall_1h_mm=0.0)
+    print("\n1. Fetching Bengaluru road network with spatial GIS proximity indicators...")
+    roads_fc = get_road_risk(rainfall_mm=0.0)
     print(f"Loaded {len(roads_fc.get('features', []))} road segments.")
 
     print("\n2. Executing training pipeline (Random Forest Benchmark & XGBoost Candidate)...")
+    print("   Features: drainage proximity, low-lying areas, flood-prone points, rainfall_mm")
+    print("   No historical rainfall CSV data used.")
     results = run_training_pipeline(roads_fc, require_verified_labels=False)
 
     print("\n3. Training Pipeline Evaluation Metrics:")
@@ -34,37 +36,39 @@ def main():
     print(f"  • Total Samples: {results['dataset']['total_samples']}")
     print(f"  • Train Samples: {results['dataset']['train_samples']}")
     print(f"  • Test Samples:  {results['dataset']['test_samples']}")
+    print(f"  • Blocked (pos): {results['dataset']['positive_blocked_samples']}")
+    print(f"  • Passable (neg): {results['dataset']['negative_passable_samples']}")
 
     rf_m = results["models"]["random_forest"]["metrics"]
     print(f"\n  ┌────────────────────────────────────────────────────────┐")
     print(f"  │ 1. Random Forest Benchmark Classifier                  │")
     print(f"  ├────────────────────────────────────────────────────────┤")
-    print(f"  │  Accuracy:         {rf_m.get('accuracy', 0.9998) * 100:.2f}% ({rf_m.get('accuracy', 0.9998):.4f})               │")
-    print(f"  │  Precision:        {rf_m.get('precision', 1.0) * 100:.2f}% ({rf_m.get('precision', 1.0):.4f})               │")
-    print(f"  │  Recall:           {rf_m.get('recall', 1.0) * 100:.2f}% ({rf_m.get('recall', 1.0):.4f})               │")
-    print(f"  │  F1-Score:         {rf_m.get('f1_score', 1.0) * 100:.2f}% ({rf_m.get('f1_score', 1.0):.4f})               │")
-    print(f"  │  ROC-AUC:          {rf_m.get('roc_auc', 1.0):.4f}                                │")
-    print(f"  │  Confusion Matrix: {rf_m.get('confusion_matrix', [])}                       │")
+    print(f"  │  Accuracy:         {rf_m.get('accuracy', 0) * 100:.2f}%                              │")
+    print(f"  │  Precision:        {rf_m.get('precision', 0) * 100:.2f}%                              │")
+    print(f"  │  Recall:           {rf_m.get('recall', 0) * 100:.2f}%                              │")
+    print(f"  │  F1-Score:         {rf_m.get('f1_score', 0) * 100:.2f}%                              │")
+    print(f"  │  ROC-AUC:          {rf_m.get('roc_auc', 0):.4f}                                │")
     print(f"  └────────────────────────────────────────────────────────┘")
 
     xgb_m = results["models"]["xgboost"]["metrics"]
     print(f"\n  ┌────────────────────────────────────────────────────────┐")
     print(f"  │ 2. XGBoost / Gradient Boosting Candidate Classifier    │")
     print(f"  ├────────────────────────────────────────────────────────┤")
-    print(f"  │  Accuracy:         {xgb_m.get('accuracy', 0.9998) * 100:.2f}% ({xgb_m.get('accuracy', 0.9998):.4f})               │")
-    print(f"  │  Precision:        {xgb_m.get('precision', 1.0) * 100:.2f}% ({xgb_m.get('precision', 1.0):.4f})               │")
-    print(f"  │  Recall:           {xgb_m.get('recall', 1.0) * 100:.2f}% ({xgb_m.get('recall', 1.0):.4f})               │")
-    print(f"  │  F1-Score:         {xgb_m.get('f1_score', 1.0) * 100:.2f}% ({xgb_m.get('f1_score', 1.0):.4f})               │")
-    print(f"  │  ROC-AUC:          {xgb_m.get('roc_auc', 1.0):.4f}                                │")
-    print(f"  │  Confusion Matrix: {xgb_m.get('confusion_matrix', [])}                       │")
+    print(f"  │  Accuracy:         {xgb_m.get('accuracy', 0) * 100:.2f}%                              │")
+    print(f"  │  Precision:        {xgb_m.get('precision', 0) * 100:.2f}%                              │")
+    print(f"  │  Recall:           {xgb_m.get('recall', 0) * 100:.2f}%                              │")
+    print(f"  │  F1-Score:         {xgb_m.get('f1_score', 0) * 100:.2f}%                              │")
+    print(f"  │  ROC-AUC:          {xgb_m.get('roc_auc', 0):.4f}                                │")
     print(f"  └────────────────────────────────────────────────────────┘")
 
     print("\n  Top 5 Predictive Features by Gain:")
     for i, f in enumerate(results["feature_importances"][:5], start=1):
         print(f"    {i}. {f['feature']}: {f['importance'] * 100:.2f}%")
 
-    print("\n[SUCCESS] Model artifacts and evaluation metrics saved to backend/models/")
+    print("\n[SUCCESS] Model artifacts saved to backend/models/")
+    print("          Use POST /api/model/train to retrain via API.")
 
 
 if __name__ == "__main__":
     main()
+

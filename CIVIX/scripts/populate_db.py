@@ -1,4 +1,4 @@
-"""Load filtered study-area data directly into SQLite database."""
+"""Load Bengaluru Urban District data directly into SQLite database."""
 
 import os
 import sys
@@ -165,7 +165,7 @@ def populate():
         print("Sample incidents seeded.")
 
     db.close()
-    print("Database population complete!")
+    print("Database population complete (Bengaluru Urban District)!")
 
 
 if __name__ == "__main__":

@@ -47,12 +47,10 @@ export const gisService = {
     return res.data;
   },
 
-  async getRoadRisk(rainfall1h: number = 0.0, rainfall3h: number = 0.0, isSimulated: boolean = false) {
+  async getRoadRisk(rainfallMm: number = 0.0, _rainfall3h: number = 0.0, isSimulated: boolean = false) {
     const res = await api.get('/gis/road-risk', {
       params: {
-        rainfall_1h_mm: rainfall1h,
-        rainfall_3h_mm: rainfall3h,
-        rainfall_intensity_mmh: rainfall1h,
+        rainfall_mm: rainfallMm,
         is_simulated: isSimulated
       }
     });

@@ -70,8 +70,8 @@ const FitBounds: React.FC<{ bounds?: L.LatLngBoundsExpression }> = ({ bounds }) 
 };
 
 export const InteractiveMap: React.FC<InteractiveMapProps> = ({
-  center = [12.938, 77.675], // Bommanahalli–Marathahalli corridor center
-  zoom = 13,
+  center = [12.971, 77.594], // Bengaluru Urban District center
+  zoom = 11,
   roads = [],
   drainage = [],
   hospitals = [],

@@ -1,48 +1,39 @@
-import api from './api';
-
-export interface User {
-  id: number;
+export interface AuthUser {
   username: string;
   role: 'admin' | 'driver';
-  created_at?: string;
+  name: string;
 }
 
-export interface LoginResponse {
-  access_token: string;
-  token_type: string;
-  user: User;
-}
+const USER_KEY = 'civix_user';
 
 export const authService = {
-  async login(username: string, password: string): Promise<LoginResponse> {
-    const response = await api.post<LoginResponse>('/auth/login', { username, password });
-    localStorage.setItem('auth_token', response.data.access_token);
-    localStorage.setItem('auth_user', JSON.stringify(response.data.user));
-    return response.data;
-  },
+  async login(username: string, password: string): Promise<{ user: AuthUser }> {
+    const u = username.trim().toLowerCase();
+    const p = password.trim();
 
-  async register(username: string, password: string, role: string = 'driver'): Promise<User> {
-    const response = await api.post<User>('/auth/register', { username, password, role });
-    return response.data;
-  },
-
-  async getMe(): Promise<User> {
-    const response = await api.get<User>('/auth/me');
-    return response.data;
+    if (u === 'admin' && p === 'admin123') {
+      const user: AuthUser = { username: 'admin', role: 'admin', name: 'BBMP Flood Control Authority' };
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+      return { user };
+    }
+    if ((u === 'driver1' || u === 'driver') && p === 'driver123') {
+      const user: AuthUser = { username: 'driver1', role: 'driver', name: 'Emergency Response Driver #1' };
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+      return { user };
+    }
+    throw new Error('Invalid credentials. Use admin/admin123 for Authority or driver1/driver123 for Driver.');
   },
 
   logout() {
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('auth_user');
-    window.location.href = '/login';
+    localStorage.removeItem(USER_KEY);
   },
 
-  getStoredUser(): User | null {
-    const raw = localStorage.getItem('auth_user');
-    return raw ? JSON.parse(raw) : null;
-  },
-
-  isAuthenticated(): boolean {
-    return !!localStorage.getItem('auth_token');
+  getStoredUser(): AuthUser | null {
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   },
 };
