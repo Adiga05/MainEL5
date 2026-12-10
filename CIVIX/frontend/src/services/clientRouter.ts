@@ -267,35 +267,59 @@ class ClientRoadGraph {
       return pts;
     };
 
-    const rec = this.runDijkstra(startNode, endNode, manualBlockedIds, rainfallMm, 3.0);
-    if (rec) {
-      const floodCount = rec.edges.filter((e) => rainfallMm > 0 && rainfallMm >= e.thresholdMm).length;
+    const addIfDistinct = (
+      res: { edges: Edge[]; totalTimeS: number; totalDistM: number } | null,
+      id: string,
+      name: string,
+      badge: string,
+      color: string
+    ) => {
+      if (!res) return;
+      const coords = toCoords(res.edges);
+      const distKm = Math.round((res.totalDistM / 1000) * 100) / 100;
+      const durMin = Math.round((res.totalTimeS / 60) * 10) / 10;
+      const isDup = routes.some(
+        (r) =>
+          Math.abs(r.distanceKm - distKm) < 0.05 &&
+          r.coords.length === coords.length
+      );
+      if (isDup) return;
+      const floodCount = res.edges.filter(
+        (e) => rainfallMm > 0 && rainfallMm >= e.thresholdMm
+      ).length;
       routes.push({
-        id: 'route-optimal',
-        name: 'Optimal Flood-Aware Route',
-        badge: 'Recommended',
-        color: '#2563eb',
-        distanceKm: Math.round((rec.totalDistM / 1000) * 100) / 100,
-        durationMin: Math.round((rec.totalTimeS / 60) * 10) / 10,
-        coords: toCoords(rec.edges),
+        id,
+        name,
+        badge,
+        color,
+        distanceKm: distKm,
+        durationMin: durMin,
+        coords,
         blockedAvoidedCount: manualBlockedIds.size,
-        avgRiskScore: Math.round((floodCount / Math.max(1, rec.edges.length)) * 100) / 100,
+        avgRiskScore: Math.round((floodCount / Math.max(1, res.edges.length)) * 100) / 100,
       });
+    };
 
-      const usedIds = new Set(rec.edges.map((e) => e.roadId).filter((id) => id > 0));
-      const alt = this.runDijkstra(startNode, endNode, manualBlockedIds, rainfallMm, 4.0, usedIds);
-      if (alt) {
-        routes.push({
-          id: 'route-alt',
-          name: 'Alternative Bypass Route',
-          badge: 'High-Ground Bypass',
-          color: '#0891b2',
-          distanceKm: Math.round((alt.totalDistM / 1000) * 100) / 100,
-          durationMin: Math.round((alt.totalTimeS / 60) * 10) / 10,
-          coords: toCoords(alt.edges),
-          blockedAvoidedCount: manualBlockedIds.size,
-          avgRiskScore: 0.1,
-        });
+    // 1. Optimal Flood-Aware Route
+    const rec = this.runDijkstra(startNode, endNode, manualBlockedIds, rainfallMm, 3.0);
+    addIfDistinct(rec, 'route-optimal', 'Optimal Flood-Aware Route', 'Recommended', '#2563eb');
+
+    // 2. Direct Shortest Route (ignoring rainfall risk)
+    const shortest = this.runDijkstra(startNode, endNode, manualBlockedIds, 0, 0.0);
+    addIfDistinct(shortest, 'route-shortest', 'Direct Shortest Route', 'Shortest Path', '#f59e0b');
+
+    // 3. High-Ground Bypass (avoiding edges from Route 1)
+    if (rec) {
+      const used1 = new Set(rec.edges.map((e) => e.roadId).filter((id) => id > 0));
+      const alt1 = this.runDijkstra(startNode, endNode, manualBlockedIds, rainfallMm, 4.0, used1);
+      addIfDistinct(alt1, 'route-alt-1', 'High-Ground Bypass Route', 'Bypass 1', '#06b6d4');
+
+      // 4. Outer Arterial Bypass (avoiding edges from Routes 1 & 3)
+      if (alt1) {
+        const used2 = new Set(used1);
+        alt1.edges.forEach((e) => { if (e.roadId > 0) used2.add(e.roadId); });
+        const alt2 = this.runDijkstra(startNode, endNode, manualBlockedIds, rainfallMm, 4.5, used2);
+        addIfDistinct(alt2, 'route-alt-2', 'Outer Arterial Bypass', 'Bypass 2', '#8b5cf6');
       }
     }
 
