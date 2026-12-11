@@ -38,7 +38,6 @@ export const DriverRouting: React.FC = () => {
   const [roads, setRoads] = useState<CompactRoad[]>([]);
   const [hospitals, setHospitals] = useState<HospitalFacility[]>([]);
   const [manualBlocked, setManualBlocked] = useState<Set<number>>(new Set());
-  const [rainOverrides, setRainOverrides] = useState<Record<number, number>>({});
   const [weather, setWeather] = useState<BengaluruWeatherForecast | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -68,42 +67,35 @@ export const DriverRouting: React.FC = () => {
       setHospitals(hosps);
       setWeather(w);
       setManualBlocked(dataStore.getManualBlockedRoadIds());
-      setRainOverrides(dataStore.getSegmentRainfallMap());
       setLoading(false);
     }
     init();
 
     return dataStore.subscribeSync(() => {
       const latestBlocked = dataStore.getManualBlockedRoadIds();
-      const latestRain = dataStore.getSegmentRainfallMap();
       setManualBlocked(new Set(latestBlocked));
-      setRainOverrides({ ...latestRain });
       setSyncAlert('Authority updated blocked roads — route recalculated!');
     });
   }, []);
 
   const currentRainMm = weather?.current_rainfall_mm ?? 0;
 
-  // Blocked roads for current rainfall + authority manual blocks (shown BEFORE starting journey)
+  // Blocked roads strictly according to current rainfall + authority manual blocks (shown on map only before routing)
   const currentBlockedRoads = useMemo(() => {
     const out: CompactRoad[] = [];
     for (const r of roads) {
       if (manualBlocked.has(r.id)) {
         out.push(r);
-      } else {
-        const zRain = rainOverrides[r.s] !== undefined ? rainOverrides[r.s] : currentRainMm;
-        if (zRain > 0 && zRain >= r.th) {
-          out.push(r);
-        }
+      } else if (currentRainMm > 0.5 && currentRainMm >= r.th) {
+        out.push(r);
       }
     }
     return out;
-  }, [roads, manualBlocked, rainOverrides, currentRainMm]);
+  }, [roads, manualBlocked, currentRainMm]);
 
   const calculateRoutes = () => {
     if (roads.length === 0) return;
-    const effectiveRain = Math.max(currentRainMm, ...Object.values(rainOverrides), 0);
-    const computed = clientRouter.findRoutes(roads, origin, dest, manualBlocked, effectiveRain);
+    const computed = clientRouter.findRoutes(roads, origin, dest, manualBlocked, currentRainMm);
     setRoutes(computed);
     setSelectedRouteIdx(0);
     setRoutingStarted(true);
@@ -119,7 +111,7 @@ export const DriverRouting: React.FC = () => {
     if (routingStarted && roads.length > 0) {
       calculateRoutes();
     }
-  }, [manualBlocked, rainOverrides]);
+  }, [manualBlocked]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -282,33 +274,8 @@ export const DriverRouting: React.FC = () => {
             </div>
           </div>
 
-          {/* Before routing: show blocked roads for current rainfall. After routing: show route cards */}
-          {!routingStarted ? (
-            <div className="bg-white/95 rounded-2xl p-4 shadow-sm border border-rose-100 space-y-2.5 text-xs">
-              <div className="font-bold text-slate-900 flex items-center justify-between">
-                <span className="flex items-center space-x-1.5">
-                  <ShieldAlert className="w-4 h-4 text-rose-600" />
-                  <span>Blocked Roads (Current Rainfall: {currentRainMm} mm)</span>
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px]">
-                  {currentBlockedRoads.length}
-                </span>
-              </div>
-              {currentBlockedRoads.length === 0 ? (
-                <p className="text-emerald-700 font-medium bg-emerald-50 p-3 rounded-xl border border-emerald-200">
-                  No roads blocked at current rainfall ({currentRainMm} mm). All routes are clear!
-                </p>
-              ) : (
-                <div className="max-h-56 overflow-y-auto space-y-1.5">
-                  {currentBlockedRoads.slice(0, 50).map((r) => (
-                    <div key={r.id} className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-medium">
-                      🚫 {r.n} {manualBlocked.has(r.id) ? '(Authority Blocked)' : `(Threshold ${r.th}mm)`}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
+          {/* Show route cards only after Start Routing (no blocked roads list) */}
+          {routingStarted && (
             <div className="bg-white/95 rounded-2xl p-4 shadow-sm border border-sky-100 space-y-3 text-xs">
               <h3 className="font-bold text-slate-900 flex items-center space-x-1.5">
                 <RouteIcon className="w-4 h-4 text-sky-600" />
