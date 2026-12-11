@@ -1,11 +1,22 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '../services/authService';
-import { ShieldAlert, Lock, User, ArrowRight, Info, Navigation, BarChart3 } from 'lucide-react';
+import {
+  ShieldAlert,
+  Lock,
+  User,
+  ArrowRight,
+  Info,
+  Navigation,
+  BarChart3,
+  UserPlus,
+} from 'lucide-react';
 
 export const Login: React.FC = () => {
   const navigate = useNavigate();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [selectedRole, setSelectedRole] = useState<'admin' | 'driver'>('admin');
+  const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('admin123');
   const [error, setError] = useState<string | null>(null);
@@ -16,14 +27,18 @@ export const Login: React.FC = () => {
     setError(null);
     setLoading(true);
     try {
-      const res = await authService.login(username, password);
+      const res =
+        mode === 'login'
+          ? await authService.login(username, password)
+          : await authService.register(fullName, username, password, selectedRole);
+
       if (res.user.role === 'admin') {
         navigate('/admin/overview');
       } else {
         navigate('/driver/routing');
       }
     } catch (err: any) {
-      setError(err.message || 'Invalid username or password.');
+      setError(err.message || 'Authentication failed.');
     } finally {
       setLoading(false);
     }
@@ -32,12 +47,27 @@ export const Login: React.FC = () => {
   const selectPortal = (role: 'admin' | 'driver') => {
     setSelectedRole(role);
     setError(null);
-    if (role === 'admin') {
-      setUsername('admin');
-      setPassword('admin123');
+    if (mode === 'login') {
+      if (role === 'admin') {
+        setUsername('admin');
+        setPassword('admin123');
+      } else {
+        setUsername('driver1');
+        setPassword('driver123');
+      }
+    }
+  };
+
+  const switchMode = (newMode: 'login' | 'register') => {
+    setMode(newMode);
+    setError(null);
+    if (newMode === 'register') {
+      setFullName('');
+      setUsername('');
+      setPassword('');
+      setSelectedRole('driver');
     } else {
-      setUsername('driver1');
-      setPassword('driver123');
+      selectPortal(selectedRole);
     }
   };
 
@@ -47,19 +77,44 @@ export const Login: React.FC = () => {
       <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-fuchsia-500/20 rounded-full blur-3xl pointer-events-none" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center relative z-10">
-        <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 to-indigo-600 flex items-center justify-center text-white shadow-2xl mb-4">
+        <div className="mx-auto w-16 h-16 rounded-2xl bg-sky-600 flex items-center justify-center text-white shadow-2xl mb-4">
           <ShieldAlert className="w-9 h-9" />
         </div>
         <h2 className="text-2xl font-extrabold tracking-tight text-white">
           Bengaluru Flood Risk &amp; Emergency Routing
         </h2>
         <p className="mt-1.5 text-xs text-cyan-200 font-medium">
-          Choose your portal below to sign in to Authority or Driver section
+          {mode === 'login'
+            ? 'Sign in to Authority or Driver section, or register a new account'
+            : 'Register a new Driver / Customer or Authority account'}
         </p>
       </div>
 
       <div className="mt-7 sm:mx-auto sm:w-full sm:max-w-md relative z-10">
         <div className="bg-white/95 backdrop-blur-md py-7 px-6 shadow-2xl rounded-3xl sm:px-9 border border-white/40">
+          {/* Sign In / Register Mode Switcher */}
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl mb-5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className={`py-2 rounded-lg transition-all ${
+                mode === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('register')}
+              className={`py-2 rounded-lg flex items-center justify-center space-x-1 transition-all ${
+                mode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Register</span>
+            </button>
+          </div>
+
           {/* Role Selector Cards */}
           <div className="grid grid-cols-2 gap-3 mb-5">
             <button
@@ -89,7 +144,7 @@ export const Login: React.FC = () => {
             >
               <div className="flex items-center space-x-2 mb-1">
                 <Navigation className={`w-4 h-4 ${selectedRole === 'driver' ? 'text-rose-600' : 'text-slate-500'}`} />
-                <span className="text-xs font-bold text-slate-900">Driver</span>
+                <span className="text-xs font-bold text-slate-900">Driver / Customer</span>
               </div>
               <p className="text-[10px] text-slate-500">Live Optimal Emergency Navigation</p>
             </button>
@@ -100,6 +155,20 @@ export const Login: React.FC = () => {
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start space-x-2">
                 <Info className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                 <span>{error}</span>
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Enter your full name"
+                  className="block w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-400 bg-slate-50"
+                />
               </div>
             )}
 
@@ -114,6 +183,7 @@ export const Login: React.FC = () => {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  placeholder={mode === 'register' ? 'Choose a username (min 3 chars)' : 'Username'}
                   className="block w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-400 bg-slate-50"
                 />
               </div>
@@ -130,6 +200,7 @@ export const Login: React.FC = () => {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'register' ? 'Create a password (min 4 chars)' : 'Password'}
                   className="block w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-400 bg-slate-50"
                 />
               </div>
@@ -140,19 +211,27 @@ export const Login: React.FC = () => {
               disabled={loading}
               className={`w-full flex justify-center items-center py-2.5 px-4 rounded-xl shadow-md text-xs font-bold text-white transition-all ${
                 selectedRole === 'admin'
-                  ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-700 hover:to-cyan-700'
+                  ? 'bg-sky-600 hover:bg-sky-700'
                   : 'bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600'
               }`}
             >
-              <span>{loading ? 'Signing In...' : `Sign In to ${selectedRole === 'admin' ? 'Authority' : 'Driver'} Section`}</span>
+              <span>
+                {loading
+                  ? 'Please wait...'
+                  : mode === 'register'
+                  ? `Register & Enter ${selectedRole === 'admin' ? 'Authority' : 'Driver'} Section`
+                  : `Sign In to ${selectedRole === 'admin' ? 'Authority' : 'Driver'} Section`}
+              </span>
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </button>
           </form>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between text-[11px] text-slate-500">
-            <span>Authority: <strong>admin</strong> / <strong>admin123</strong></span>
-            <span>Driver: <strong>driver1</strong> / <strong>driver123</strong></span>
-          </div>
+          {mode === 'login' && (
+            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between text-[11px] text-slate-500">
+              <span>Authority: <strong>admin</strong> / <strong>admin123</strong></span>
+              <span>Driver: <strong>driver1</strong> / <strong>driver123</strong></span>
+            </div>
+          )}
         </div>
       </div>
     </div>

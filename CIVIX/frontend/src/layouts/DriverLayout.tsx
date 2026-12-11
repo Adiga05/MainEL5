@@ -1,7 +1,7 @@
 import React from 'react';
-import { Outlet, NavLink } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { Header } from '../components/Header';
-import { Navigation2, Map, ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 
 export const DriverLayout: React.FC = () => {
   return (
@@ -17,40 +17,10 @@ export const DriverLayout: React.FC = () => {
         <div className="flex items-center space-x-2 text-xs">
           <span className="font-semibold text-slate-700 flex items-center">
             <ShieldAlert className="w-4 h-4 text-rose-600 mr-1.5" />
-            Emergency Responder Interface
+            Driver Navigation Interface
           </span>
           <span className="text-slate-300">|</span>
-          <span className="text-slate-500">Live Bengaluru Optimal Navigation</span>
-        </div>
-
-        <div className="flex space-x-1.5">
-          <NavLink
-            to="/driver/routing"
-            className={({ isActive }) =>
-              `flex items-center px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-                isActive
-                  ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`
-            }
-          >
-            <Navigation2 className="w-3.5 h-3.5 mr-1.5" />
-            Emergency Routing
-          </NavLink>
-
-          <NavLink
-            to="/driver/map"
-            className={({ isActive }) =>
-              `flex items-center px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-                isActive
-                  ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`
-            }
-          >
-            <Map className="w-3.5 h-3.5 mr-1.5" />
-            Live Risk Map
-          </NavLink>
+          <span className="text-slate-500">Live Bengaluru Weather &amp; Optimal Routing</span>
         </div>
       </div>
 

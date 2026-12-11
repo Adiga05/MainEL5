@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
 import {
   CompactRoad,
   dataStore,
@@ -21,6 +22,8 @@ import {
   Sliders,
   Layers,
   MapPin,
+  AlertTriangle,
+  Wrench,
 } from 'lucide-react';
 
 const MapLocationClicker: React.FC<{
@@ -37,6 +40,16 @@ const MapLocationClicker: React.FC<{
   return null;
 };
 
+interface PriorityRoadItem {
+  road: CompactRoad;
+  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+  confidence: string;
+  reason: string;
+  action: string;
+  isManual: boolean;
+  score: number;
+}
+
 export const LiveRiskMap: React.FC = () => {
   const [subsegments, setSubsegments] = useState<SubsegmentData[]>([]);
   const [roads, setRoads] = useState<CompactRoad[]>([]);
@@ -51,6 +64,8 @@ export const LiveRiskMap: React.FC = () => {
   const [manualBlockMode, setManualBlockMode] = useState<boolean>(false);
   const [fetchingWeather, setFetchingWeather] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
+
+  const mapRef = useRef<L.Map | null>(null);
 
   // Map Display Layer Toggles (Initially ONLY Road Network is displayed)
   const [showRoadNetwork, setShowRoadNetwork] = useState<boolean>(true);
@@ -138,21 +153,78 @@ export const LiveRiskMap: React.FC = () => {
       ? rainOverrides[activeZone.id]
       : currentWeather?.rainfall_mm ?? 0;
 
-  const { blockedByRainCount, manualCount } = useMemo(() => {
+  const { blockedByRainCount, manualCount, priorityList } = useMemo(() => {
     let rainCnt = 0;
     let manCnt = 0;
+    const candidates: PriorityRoadItem[] = [];
+
+    const roadTypeWeight = (t: string) =>
+      t === 'motorway' || t === 'trunk' || t === 'primary'
+        ? 30
+        : t === 'secondary' || t === 'tertiary'
+        ? 18
+        : 8;
+
     for (const r of roads) {
-      if (manualBlocked.has(r.id)) {
+      const isMan = manualBlocked.has(r.id);
+      const zRain = getRoadRainMm(r);
+      const isRain = !isMan && zRain > 0 && zRain >= r.th;
+
+      if (isMan) {
         manCnt++;
-      } else {
-        const zRain = getRoadRainMm(r);
-        if (zRain > 0 && zRain >= r.th) {
-          rainCnt++;
-        }
+        candidates.push({
+          road: r,
+          priority: 'CRITICAL',
+          confidence: '100.0%',
+          reason: 'Manually marked as blocked by Flood Control Authority.',
+          action: 'Enforce road barricade, deploy traffic diversion & field inspection team.',
+          isManual: true,
+          score: 1000 + roadTypeWeight(r.t),
+        });
+      } else if (isRain) {
+        rainCnt++;
+        const excess = zRain - r.th;
+        const conf = Math.min(99.4, Math.max(52.0, 50 + 49 * (1 / (1 + Math.exp(-excess / 4.5)))));
+        const isArterial = r.t === 'motorway' || r.t === 'trunk' || r.t === 'primary';
+        const priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' =
+          isArterial || excess >= 15 ? 'CRITICAL' : excess >= 5 ? 'HIGH' : 'MEDIUM';
+        const reason =
+          r.th <= 32
+            ? `Low-lying terrain & primary drain overflow risk (${zRain} mm ≥ ${r.th} mm).`
+            : `Stormwater drain saturation (${zRain} mm ≥ ${r.th} mm threshold).`;
+        const action =
+          priority === 'CRITICAL'
+            ? 'Deploy dewatering pumps, barricade carriageway & divert arterial traffic.'
+            : priority === 'HIGH'
+            ? 'Clear stormwater drain inlets, post waterlogging warning & reroute traffic.'
+            : 'Inspect roadside drainage grates & monitor water accumulation.';
+
+        candidates.push({
+          road: r,
+          priority,
+          confidence: `${conf.toFixed(1)}%`,
+          reason,
+          action,
+          isManual: false,
+          score: excess * 3 + roadTypeWeight(r.t),
+        });
       }
     }
-    return { blockedByRainCount: rainCnt, manualCount: manCnt };
+
+    candidates.sort((a, b) => b.score - a.score);
+    return {
+      blockedByRainCount: rainCnt,
+      manualCount: manCnt,
+      priorityList: candidates.slice(0, 15),
+    };
   }, [roads, manualBlocked, getRoadRainMm]);
+
+  const focusOnRoad = (r: CompactRoad) => {
+    if (mapRef.current && r.c.length > 0) {
+      const mid = r.c[Math.floor(r.c.length / 2)];
+      mapRef.current.setView([mid[1], mid[0]], 16, { animate: true });
+    }
+  };
 
   if (loading) {
     return <LoadingSpinner message="Loading Bengaluru Street Network..." />;
@@ -167,7 +239,7 @@ export const LiveRiskMap: React.FC = () => {
             Live Risk Map — Bengaluru Street Network
           </h2>
           <p className="text-xs text-slate-600 mt-0.5">
-            Click anywhere on the map to inspect live rainfall &amp; local flooding threshold, or click a road to manually block it (syncs to Driver Map).
+            Click anywhere on the map for live rainfall &amp; threshold, or click any red road to view blockage reason &amp; model confidence.
           </p>
         </div>
 
@@ -301,48 +373,114 @@ export const LiveRiskMap: React.FC = () => {
         </div>
       </div>
 
-      {/* Interactive Map */}
-      <div className="bg-white rounded-2xl overflow-hidden shadow-lg border border-sky-100">
-        <MapContainer
-          center={[12.971, 77.594]}
-          zoom={11}
-          preferCanvas={true}
-          style={{ height: '580px', width: '100%' }}
-        >
-          <TileLayer
-            attribution="&copy; OpenStreetMap contributors"
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
+      {/* Map + Quick Action Priority List */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 bg-white rounded-2xl overflow-hidden shadow-lg border border-sky-100">
+          <MapContainer
+            center={[12.971, 77.594]}
+            zoom={11}
+            preferCanvas={true}
+            ref={mapRef}
+            style={{ height: '580px', width: '100%' }}
+          >
+            <TileLayer
+              attribution="&copy; OpenStreetMap contributors"
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
 
-          <MapLocationClicker
-            enabled={!manualBlockMode}
-            onSelectLocation={handleSelectMapLocation}
-          />
+            <MapLocationClicker
+              enabled={!manualBlockMode}
+              onSelectLocation={handleSelectMapLocation}
+            />
 
-          <Marker position={[selectedLoc.lat, selectedLoc.lon]}>
-            <Popup>
-              <div className="text-xs font-bold">
-                Live Rain: {currentWeather ? `${currentWeather.rainfall_mm} mm` : '...'}
-                <br />
-                Threshold: {activeZone?.rainfall_threshold_mm ?? 50} mm
-              </div>
-            </Popup>
-          </Marker>
+            <Marker position={[selectedLoc.lat, selectedLoc.lon]}>
+              <Popup>
+                <div className="text-xs font-bold">
+                  Live Rain: {currentWeather ? `${currentWeather.rainfall_mm} mm` : '...'}
+                  <br />
+                  Threshold: {activeZone?.rainfall_threshold_mm ?? 50} mm
+                </div>
+              </Popup>
+            </Marker>
 
-          <FastRoadCanvasLayer
-            roads={roads}
-            visible={showRoadNetwork}
-            manualBlocked={manualBlocked}
-            getRoadRainMm={getRoadRainMm}
-            manualBlockMode={manualBlockMode}
-            onToggleBlock={handleToggleRoadBlock}
-          />
+            <FastRoadCanvasLayer
+              roads={roads}
+              visible={showRoadNetwork}
+              manualBlocked={manualBlocked}
+              getRoadRainMm={getRoadRainMm}
+              manualBlockMode={manualBlockMode}
+              onToggleBlock={handleToggleRoadBlock}
+            />
 
-          <FastEmergencyCentersLayer
-            facilities={hospitals}
-            visible={showEmergencyCenters}
-          />
-        </MapContainer>
+            <FastEmergencyCentersLayer
+              facilities={hospitals}
+              visible={showEmergencyCenters}
+            />
+          </MapContainer>
+        </div>
+
+        {/* Priority List of Roads Needing Quick Action */}
+        <div className="lg:col-span-4 bg-white/95 rounded-2xl p-4 shadow-lg border border-rose-100 flex flex-col h-[580px]">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-1.5">
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+              <span>Quick Action Priority List</span>
+            </h3>
+            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+              Top {priorityList.length}
+            </span>
+          </div>
+
+          {priorityList.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-4 text-xs text-slate-500">
+              <ShieldAlert className="w-8 h-8 text-emerald-500 mb-2" />
+              <p className="font-semibold text-slate-700">No roads currently require urgent action.</p>
+              <p className="mt-1">
+                When rainfall exceeds a road&apos;s threshold or a road is manually blocked, priority actions appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-y-auto space-y-2.5 pt-3 pr-1 text-xs">
+              {priorityList.map((item, idx) => (
+                <div
+                  key={item.road.id}
+                  onClick={() => focusOnRoad(item.road)}
+                  className="p-3 rounded-xl border border-rose-200 bg-rose-50/40 hover:bg-rose-50 cursor-pointer transition-colors space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900 truncate">
+                      {idx + 1}. {item.road.n}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                        item.priority === 'CRITICAL'
+                          ? 'bg-rose-600 text-white'
+                          : item.priority === 'HIGH'
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-sky-600 text-white'
+                      }`}
+                    >
+                      {item.priority}
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] text-slate-600">
+                    <strong>Confidence:</strong> {item.confidence} • <strong>Threshold:</strong> {item.road.th} mm
+                  </div>
+                  <div className="text-[11px] text-slate-700">
+                    <strong>Reason:</strong> {item.reason}
+                  </div>
+                  <div className="p-2 rounded-lg bg-white border border-amber-200 text-[11px] text-amber-900 flex items-start space-x-1.5">
+                    <Wrench className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Required Action:</strong> {item.action}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

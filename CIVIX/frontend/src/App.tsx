@@ -12,7 +12,6 @@ import { ScenarioAnalysis } from './pages/admin/ScenarioAnalysis';
 
 // Driver Pages
 import { DriverRouting } from './pages/driver/DriverRouting';
-import { DriverMap } from './pages/driver/DriverMap';
 
 const RequireRole: React.FC<{ role: 'admin' | 'driver'; children: React.ReactElement }> = ({
   role,
@@ -59,7 +58,7 @@ export const App: React.FC = () => {
       >
         <Route index element={<Navigate to="/driver/routing" replace />} />
         <Route path="routing" element={<DriverRouting />} />
-        <Route path="map" element={<DriverMap />} />
+        <Route path="map" element={<Navigate to="/driver/routing" replace />} />
       </Route>
 
       {/* Always open Login page first */}

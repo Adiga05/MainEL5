@@ -79,13 +79,39 @@ export const FastRoadCanvasLayer: React.FC<FastRoadCanvasLayerProps> = React.mem
             onToggleRef.current(r.id);
             return;
           }
+
+          let confidenceStr = '';
+          let reasonStr = '';
+          if (isMan) {
+            confidenceStr = '100.0% (Authority Override)';
+            reasonStr = 'Manually marked as blocked by Flood Control Authority.';
+          } else if (isRain) {
+            const conf = Math.min(99.4, Math.max(52.0, 50 + 49 * (1 / (1 + Math.exp(-(rain - r.th) / 4.5)))));
+            confidenceStr = `${conf.toFixed(1)}%`;
+            if (r.th <= 32) {
+              reasonStr = `Low-lying / flood-prone terrain & primary Raja Kaluva drain overflow risk; rainfall (${rain} mm) exceeds ${r.th} mm capacity.`;
+            } else if (r.th <= 48) {
+              reasonStr = `Stormwater drain saturation & backflow risk; rainfall (${rain} mm) exceeds ${r.th} mm threshold.`;
+            } else {
+              reasonStr = `Heavy rainfall (${rain} mm) exceeds road surface drainage capacity (${r.th} mm threshold).`;
+            }
+          } else {
+            const passConf = Math.min(99.0, Math.max(55.0, 50 + 49 * (1 / (1 + Math.exp(-(r.th - rain) / 6.0)))));
+            confidenceStr = `${passConf.toFixed(1)}% (Passable)`;
+            reasonStr = `Current rainfall (${rain} mm) is below road flooding threshold (${r.th} mm).`;
+          }
+
           const container = document.createElement('div');
-          container.className = 'text-xs space-y-1.5 min-w-[180px]';
+          container.className = 'text-xs space-y-1.5 min-w-[230px] max-w-[270px]';
           container.innerHTML = `
-            <div style="font-weight:700;color:#0f172a;">${r.n}</div>
-            <div style="color:#475569;">Flooding Threshold: <b>${r.th} mm</b></div>
-            <div style="font-weight:700;color:${isBlocked ? '#dc2626' : '#059669'};">
-              ${isMan ? 'MANUALLY BLOCKED' : isRain ? `BLOCKED (${rain}mm ≥ ${r.th}mm)` : 'PASSABLE'}
+            <div style="font-weight:800;color:#0f172a;font-size:13px;">${r.n}</div>
+            <div style="color:#475569;">Type: <span style="text-transform:capitalize;">${r.t.replace('_', ' ')}</span> • Threshold: <b>${r.th} mm</b></div>
+            <div style="font-weight:800;color:${isBlocked ? '#dc2626' : '#059669'};">
+              ${isMan ? 'BLOCKED (Manual)' : isRain ? 'BLOCKED (AI Model)' : 'PASSABLE'}
+            </div>
+            <div style="background:${isBlocked ? '#fef2f2' : '#f0fdf4'};border:1px solid ${isBlocked ? '#fecaca' : '#bbf7d0'};border-radius:8px;padding:6px 8px;color:#1e293b;">
+              <div><b>Model Confidence:</b> ${confidenceStr}</div>
+              <div style="margin-top:3px;"><b>Reason:</b> ${reasonStr}</div>
             </div>
           `;
           const btn = document.createElement('button');
