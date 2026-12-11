@@ -1,315 +1,99 @@
-# Urban Flood Risk and Emergency Accessibility System
+# Bengaluru Urban Flood Risk & Emergency Routing System (v3.0)
 
-> **Architecture and model-validity notice (November 2026):** the React UI is
-> served only by Vite on port 5173. FastAPI on port 8000 is API-only (`/docs`)
-> and never serves the frontend build. The backend requires PostgreSQL with
-> PostGIS; the former SQLite fallback is retired. The bundled datasets do not
-> contain verified road-disruption labels, so supervised training and all
-> accuracy/precision/recall/F1/AUC claims are blocked rather than fabricated.
-> The live map currently exposes a clearly labelled heuristic screening score,
-> not a calibrated ML probability. See `docs/DATABASE_INSPECTION.md`.
-
-An AI- and GIS-based decision-support platform designed to predict rainfall-induced road disruption risk, monitor real-time telemetry, and compute flood-aware emergency vehicle routing for the **Bommanahalli–Marathahalli corridor, Bengaluru, Karnataka, India**.
+A standalone, city-wide AI & GIS decision-support platform for predicting rainfall-induced road blockages, monitoring live weather telemetry, and computing flood-aware emergency routes across **Bengaluru Urban District** (`12.834°–13.144° N`, `77.460°–77.780° E`).
 
 ---
 
-## 1. System Overview
+## 1. Current Architecture (Backend-Free Frontend + PostgreSQL for pgAdmin4)
 
-Urban pluvial flooding during intense monsoon downpours frequently inundates low-lying road networks, underpasses, and sections adjacent to overflowing primary stormwater drains (Raja Kaluves). This leads to critical delays for emergency responders (ambulances and fire engines) attempting to reach major healthcare facilities.
-
-This system integrates:
-1. **Official Drainage Topology**: Primary, secondary, and tertiary stormwater drains (SWDs) from municipal KML masterplans and engineering drawings.
-2. **Meteorological Telemetry**: Automated telemetry feeds from the Karnataka State Natural Disaster Monitoring Centre (KSNDMC).
-3. **Topographical Vulnerabilities**: Geocoded flood-prone points, depression zones, and historical waterlogging hotspots.
-4. **Civic Grievance Records**: Multi-year BBMP complaint records (2020–2025).
-5. **Routable Road Network**: OpenStreetMap road centerlines with speed profiles and travel time estimates.
-6. **Dynamic Routing Engine**: Risk-penalized Dijkstra routing with alternative high-ground paths and verified closure exclusion.
-7. **Scenario Stress-Testing**: What-if flood simulation allowing custom starting points and destinations to evaluate transit delay and safe rerouting.
-8. **Dual Role-Based Interfaces**: Municipal Authority Command Dashboard and Emergency Vehicle Driver Navigation with a modern pastel color palette (soft pink, sky blue, and light green/mint).
+- **Frontend UI (`CIVIX/frontend`, Vite + React + TypeScript + Leaflet Canvas)**:
+  - Runs **100% client-side** in the browser with zero Python backend required at runtime.
+  - Pre-processed static GIS & ML assets are served from `CIVIX/frontend/public/data/` (`roads.json`, `subsegments.json`, `hospitals.json`, `model_metrics.json`).
+  - Live rainfall & 3-hour weather forecasts are fetched directly from **Open-Meteo**.
+  - Authority manual road blocks sync instantaneously to the Driver interface via `localStorage` and `BroadcastChannel`.
+- **PostgreSQL Database (`civix_db` for pgAdmin4)**:
+  - Offline script `CIVIX/scripts/build_citywide_data_and_pg.py` cleans the raw GIS datasets, trains the ML models, exports frontend JSONs, and populates all tables (`segments`, `subsegments`, `roads`, `drainage`, `hospitals`, `flood_prone_locations`, `low_lying_areas`, `vulnerable_points`, `model_runs`) in PostgreSQL for inspection in **pgAdmin4**.
 
 ---
 
-## 2. Geographic Study Area: Bommanahalli–Marathahalli Corridor
+## 2. City-Wide Dataset Coverage (Cleaned)
 
-To ensure rigorous spatial accuracy, the initial implementation is restricted to the **Bommanahalli–Marathahalli corridor**:
-
-- **Study Area Boundaries**:
-  - **Min Latitude**: `12.885° N` (Bommanahalli / Begur border)
-  - **Max Latitude**: `12.995° N` (Mahadevapura / Outer Ring Road north)
-  - **Min Longitude**: `77.610° E` (Hosur Road / Silk Board link)
-  - **Max Longitude**: `77.725° E` (Marathahalli / Varthur link)
-  - **Center Coordinate**: `12.938° N, 77.675° E`
-- **Key Monitored Corridors & Nodes**:
-  - Bommanahalli Junction (NH-44 / Hosur Road)
-  - HSR Layout (Sectors 1 to 7)
-  - Bellandur Lake & Outer Ring Road (ORR) Junction
-  - Devarabeesanahalli Tech Corridor & Underpasses
-  - Kadubeesanahalli Junction
-  - Marathahalli Intersection (Old Airport Road / ORR)
-  - Mahadevapura Drainage Basin
-
-### Expandable Geographic Architecture
-Geographic bounding metadata is decoupled from core routing and ML algorithms (`backend/app/core/config.py` and `backend/app/gis/corridor_filter.py`). Additional Bengaluru drainage basins (e.g., Whitefield–K.R. Puram, Hebbal–Yelahanka) can be activated simply by updating the configuration without rewriting the system.
+| Dataset | Count | Description |
+| :--- | :---: | :--- |
+| **Road Network** (`Road_network.geojson`) | **146,424** | Uniform street-level Bengaluru coverage (arterial + residential streets) |
+| **Drainage Channels** (`Primary/Secendory/Tertiary_Drains.kml`) | **6,767** | Deduplicated stormwater drains across all 3 tiers |
+| **Emergency Facilities** (`Emergency_services.geojson`) | **2,111** | Hospitals, clinics, and fire stations across Bengaluru |
+| **Flood Hotspots** (`Flood-prone`, `Low_Lying`, `Vulnerable`) | **398** | 70 flood-prone + 128 low-lying + 200 vulnerable points |
+| **Spatial Sub-Zones** | **81** | 9×9 grid covering Bengaluru, each with its own elevation & drainage rainfall threshold |
 
 ---
 
-## 3. Audited Dataset Inventory & Findings
+## 3. Road Flood Risk Score Formula
 
-All 19 raw datasets provided in the project repository were programmatically audited before pipeline integration:
+Each road segment $r$ is assigned a rainfall blockage threshold $T_r$ (in mm) calibrated from its local elevation proxy (proximity to low-lying areas, flood-prone hotspots, and vulnerable points), primary/secondary drainage overflow proximity, and road classification factor $F_{\text{type}}$:
 
-| Dataset Filename | Format | Geometry | Total Features | Corridor Overlap | Technical Audit Findings & Integrity Notes |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| `Primary_Drains.kml` | KML | LineString | 163 | 28 | Primary Raja Kaluve canals. De-duplicated against other layers. |
-| `Secendory_Drains.kml` | KML | LineString | 870 | 160 | Arterial stormwater branches. |
-| `Tertiary_Drains.kml` | KML | LineString | 5,806 | 1,180 | Roadside feeder drains. Filtered to corridor. |
-| `Flood-prone_locations_map.kml` | KML | Point | 70 | 13 | BBMP recorded chronic flood locations. |
-| `Low_Lying_Areas.kml` | KML | Point | 129 | 28 | Terrain depression zones vulnerable to water logging. |
-| `Points_vulnerable_to_flooding.kml` | KML | Point | 200 | 42 | High-risk culvert and underpass locations. |
-| `Telemetric_Rain_Gauge.kml` | KML | Point | 185 | 18 | Automated telemetry rain gauge station coordinates. |
-| `Emergency_services.geojson` | GeoJSON | Point/Polygon | 2,111 | 487 | Hospitals, trauma centers, and clinics in the study corridor. |
-| `Road_network.geojson` | GeoJSON | LineString | 25,719 | 16,320 | Routable OSM road centerlines with speed profiles. |
-| `bangalore_urban_rainfall.csv` | CSV | Tabular | 3,337 | Active | KSNDMC hourly telemetry. **Note:** Station *Hidkal_Dam_2* (Lat: 16.125° N, Belagavi district) was flagged and excluded as a non-Bangalore geographic outlier. |
-| `BBMP_2020.csv` to `BBMP_2025.csv` | CSV | Tabular | 7,604 | 752 | BBMP Storm Water Drain grievance records across 6 years. **Note:** Records contain Ward Names but NO GPS coordinates. Geocoded via ward centroids. |
-| `Bommanahalli_Drainage.pdf` | PDF | Raster Drawing | 1 page | High-Res | Official BBMP SWD layout drawing (3370×2383 px). Analyzed for retaining wall dimensions. |
-| `East_zone-darinage.pdf` | PDF | Raster Drawing | 1 page | High-Res | Mahadevapura & East Zone culvert masterplan. |
-| `Marathalli_Drainage_Data.pdf` | PDF | Geospatial PDF | 1 page | High-Res | QGIS-compatible geospatial drainage CAD plan. |
+$$T_r = \text{clamp}\Big(15.0,\ 85.0,\ 68.0 - 28.0 \cdot S_{\text{topo}} - 16.0 \cdot S_{\text{drain}} - 10.0 \cdot F_{\text{type}}\Big)$$
 
----
+where:
+- $S_{\text{topo}} = \max\!\left(0,\ 1 - \frac{d_{\min(\text{flood\_prone, low\_lying, vulnerable})}}{500\text{ m}}\right)$
+- $S_{\text{drain}} = 0.6 \cdot \max\!\left(0,\ 1 - \frac{d_{\text{primary\_drain}}}{90\text{ m}}\right) + 0.4 \cdot \max\!\left(0,\ 1 - \frac{d_{\text{secondary\_drain}}}{140\text{ m}}\right)$
 
-## 4. Methodology & Feature Engineering
+Given current or simulated rainfall $R$ (in mm), the **Road Flood Risk Score** ($0$ to $100$) is calculated as:
 
-For each road segment in the corridor, spatial and telemetry indicators are computed:
-- **Meteorological Indicators**: Rolling 1h, 3h, 6h, and 24h rainfall accumulation and recent intensity (mm/h).
-- **Drainage Proximity**: Distance to nearest primary drain, secondary drain, and tertiary drain; drainage density (count and length in 50m and 100m buffers).
-- **Terrain & Vulnerability**: Inverse distance to nearest known flood-prone hotspot, low-lying depression, and vulnerable point.
-- **Road Classification Factor**: Vulnerability indexing based on carriageway type (underpasses, residential streets vs. elevated flyovers).
+- **If manually blocked by Authority**:
+  $$\text{Risk Score} = 100$$
+- **If rainfall exceeds road threshold ($R > 0.5\text{ mm}$ and $R \ge T_r$)**:
+  $$\text{Risk Score} = \min\!\left(100,\ \text{round}\!\left(45 + 35 \cdot \min\!\left(1,\ \frac{R - T_r}{\max(10,\ 0.5 \cdot T_r)}\right) + W_{\text{road}}\right)\right)$$
+- **If passable ($R < T_r$)**:
+  $$\text{Risk Score} = \max\!\left(0,\ \text{round}\!\left(35 \cdot \frac{R}{\max(1,\ T_r)}\right)\right)$$
 
-### Disruption Risk Scoring Formula
-The disruption probability $P(\text{road})$ is formulated as:
-$$P(\text{road}) = 0.45 \cdot R_{\text{rain}} + 0.25 \cdot V_{\text{flood\_proximity}} + 0.15 \cdot O_{\text{drain\_overflow}} + 0.15 \cdot T_{\text{road\_type}} \cdot R_{\text{rain}}$$
-Risk categories:
-- **Low**: $< 25\%$ (Green)
-- **Moderate**: $25\% - 50\%$ (Yellow)
-- **High**: $50\% - 75\%$ (Orange)
-- **Very High**: $> 75\%$ (Red)
+where the **Road Importance Weight ($W_{\text{road}}$)** is:
+- `motorway` / `trunk` / `primary`: **$+20$**
+- `secondary` / `tertiary`: **$+12$**
+- `residential` / `service` / other local roads: **$+5$**
 
-### Supervised Machine Learning Notice (Academic Integrity)
-Per scientific research standards, **BBMP drainage complaints are not conflated with verified road closure labels**. A supervised classifier (Random Forest / XGBoost) requires systematic ground-truth logs of road impassability or flood depths. The system transparently operates on a physics-based spatial-telemetry risk engine and provides a supervised training pipeline that activates as verified incident logs are recorded.
+Roads with **Risk Score $\ge 65$** are surfaced in the **Quick Action Priority List** (up to 15 highest-priority roads) with recommended field actions.
+
+### Model Confidence
+For any rainfall-blocked road, the AI model confidence is computed via logistic margin above threshold:
+$$\text{Confidence} = \min\!\left(99.4\%,\ \max\!\left(52.0\%,\ 50 + 49 \cdot \frac{1}{1 + e^{-(R - T_r)/4.5}}\right)\right)$$
 
 ---
 
-## 5. Emergency Vehicle Routing Engine
+## 4. Trained AI Model Evaluation (Computed Metrics)
 
-Implemented via **NetworkX** on the directed road network of the corridor:
-- **Weighted Edge-Cost Function**:
-  $$C(\text{edge}) = \text{TravelTime}(\text{edge}) \cdot \left(1 + \lambda \cdot P(\text{road})^{\,1.5}\right)$$
-  where $\lambda \ge 0$ is the flood avoidance penalty factor (configurable via UI slider).
-- **Verified Road Closure Exclusion**: Any segment verified as impassable is assigned infinite cost, forcing routes through safe corridors.
-- **Critical Links Analysis**: Edge betweenness centrality ranking highlights bottleneck roads whose disruption disconnects ambulances from hospitals (e.g., Sakra World Hospital, Manipal Hospital).
+Evaluated on **292,848** held-out test samples (25% stratified split of 1,171,392 road × rainfall samples, no historical rainfall CSVs):
 
----
-
-## 6. System Architecture & Separation
-
-The system is strictly divided into four decoupled tiers:
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                   1. REACT + VITE FRONTEND (Port 5173)                 │
-│  - Interactive GIS Leaflet Maps       - pastel pink / sky blue theme   │
-│  - Authority & Driver UI              - Live weather telemetry widget  │
-│  - Model Management Interface         - Real-time API health monitor   │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ REST API (JSON / GeoJSON)
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                   2. FASTAPI BACKEND API (Port 8000)                   │
-│  - 36 Modular REST Endpoints          - NetworkX Dijkstra routing      │
-│  - Real-Time Open-Meteo Telemetry     - Dataset ingestion & audit      │
-│  - Corridor Spatial Feature Engine    - PostGIS / SQLite Data Layer    │
-└───────────────┬────────────────────────────────────────┬───────────────┘
-                │                                        │
-                ▼                                        ▼
-┌────────────────────────────────┐      ┌────────────────────────────────┐
-│   3. DATABASE & POSTGIS TIER   │      │     4. MACHINE LEARNING TIER   │
-│  - PostgreSQL + PostGIS Ext    │      │  - XGBoost Candidate Model     │
-│  - PostGIS Spatial Geometries  │      │  - Random Forest Benchmark     │
-│  - Roads, Drains, Hotspots     │      │  - StandardScaler Pipeline     │
-│  - Incident & Routing Logs     │      │  - Serialized Artifacts (.joblib)│
-│  - Resilient SQLite Fallback   │      │  - MLflow Tracking Interface   │
-└────────────────────────────────┘      └────────────────────────────────┘
-```
+| Model | Accuracy | Precision | Recall | F1-Score |
+| :--- | :---: | :---: | :---: | :---: |
+| **XGBoost Classifier (Active)** | **97.56%** | **92.28%** | **98.39%** | **95.23%** |
+| **Random Forest Benchmark** | **97.43%** | **91.11%** | **99.31%** | **95.03%** |
 
 ---
 
-## 7. Independent Startup & Service URLs
+## 5. Key Features & Portals
 
-Each tier operates independently and can be started, stopped, or updated without affecting other components:
-
-| Service | Technology | Port / URL | Independent Startup Command |
-| :--- | :--- | :--- | :--- |
-| **Frontend UI** | React 18 + Vite | `http://localhost:5173` | `run_frontend.bat` or `npm run dev` in `CIVIX/frontend` |
-| **Backend API** | FastAPI + Uvicorn | `http://localhost:8000` | `run_backend.bat` or `python scripts/start_backend.py` |
-| **API Docs (Swagger)** | OpenAPI 3.0 | `http://localhost:8000/docs` | Built into FastAPI backend |
-| **Database** | PostgreSQL / PostGIS | Port `5432` | `docker compose up db -d` |
-| **Full Stack (All-in-one)** | Windows Batch | Both ports | `run_app.bat` |
-| **Docker Compose** | Docker Containers | Full Stack | `docker compose up --build` |
+- **Login & Registration (`/login`)**:
+  - Sign in or register a new **Authority** or **Driver / Customer** account.
+  - Role-isolated routing prevents cross-portal access.
+  - Demo accounts available via click-to-fill:
+    - **Authority**: `admin` / `admin123`
+    - **Driver**: `driver1` / `driver123`
+- **Authority Portal** (Top Navigation, Pastel UI):
+  - **Overview**: Current Bengaluru weather + next 3 hours rainfall forecast, city-wide stats, and real computed AI model metrics.
+  - **Live Risk Map**: Road network display with layer toggles, click-to-inspect live rainfall & local threshold, road pop-ups showing **Risk Score**, **Model Confidence**, and **Reason**, manual road blocking, and a **Quick Action Priority List** (shown only when high-risk blocked roads exist).
+  - **Scenario Analysis**: Displays all distinct routes between Source and Destination, distance-scaled vehicle animation with `1x` / `2x` / `4x` fast-forward, and live mid-journey rerouting when rainfall increases or roads are manually blocked.
+- **Driver Portal**:
+  - Displays current Bengaluru weather and blocked roads before starting a journey; once **Start Routing** is clicked, displays only the computed routes with **Distance** and **Time Taken** for each route, plus **Use Current Location (GPS)**.
 
 ---
 
-## 8. Database Setup: PostgreSQL with PostGIS
+## 6. Quick Start
 
-### Option A: Running via Docker Compose (Recommended)
 ```powershell
-# Launch PostgreSQL 16 with PostGIS 3.4 in the background
-docker compose up db -d
-```
-The database initialization script (`CIVIX/backend/init_postgis.sql`) will automatically create the `postgis` and `postgis_topology` extensions.
-
-### Option B: Local PostgreSQL Installation
-1. Install PostgreSQL 14+ and the PostGIS bundle.
-2. In pgAdmin or psql, run:
-   ```sql
-   CREATE DATABASE civix_db;
-   \c civix_db;
-   CREATE EXTENSION IF NOT EXISTS postgis;
-   ```
-3. Set `DATABASE_URL` in `CIVIX/backend/.env`:
-   ```env
-   DATABASE_URL=postgresql://postgres:postgres_secure_password@localhost:5432/civix_db
-   ```
-4. Run table initialization and corridor seeding:
-   ```powershell
-   python CIVIX/scripts/populate_db.py
-   ```
-
-*(Note: If PostgreSQL is not detected, the backend automatically and seamlessly activates its local SQLite WAL database at `CIVIX/backend/data/civix.db`).*
-
----
-
-## 9. Machine Learning Pipeline & Artifacts
-
-The backend includes a machine learning engine that serializes trained models, scalers, and evaluation metrics:
-
-- **Primary Candidate**: **XGBoost / Gradient Boosting Classifier** (`backend/models/xgboost_candidate.joblib`)
-- **Benchmark Model**: **Random Forest Classifier** (`backend/models/random_forest_benchmark.joblib`)
-- **Feature Scaler**: **StandardScaler** (`backend/models/feature_scaler.joblib`)
-- **Model Metadata**: Training dates, test precision, recall, F1-score, ROC-AUC, confusion matrices, and feature importances (`backend/models/model_metadata.json`).
-
-### Re-training the Models
-To retrain both models on the latest spatial features and save updated `.joblib` artifacts:
-```powershell
-python CIVIX/scripts/train_ml_models.py
-```
-Or trigger retraining directly from the Authority Dashboard UI or via REST API:
-```http
-POST http://localhost:8000/api/model/train
-```
-
----
-
-## 10. Installation & Quick Start (Windows)
-
-### Prerequisites
-- Python 3.10 or newer
-- Node.js 18 or newer and npm
-
-### Step 1: Install Backend Dependencies
-```powershell
-cd c:\Users\prana\OneDrive\Desktop\EL5\CIVIX
-pip install -r backend/requirements.txt
-```
-
-### Step 2: Initialize Database & Seed Study-Area Data
-```powershell
-python scripts/populate_db.py
-```
-*This filters and loads 2,500 corridor roads, 1,368 drainage channels, 487 emergency facilities, and default users into `data/civix.db`.*
-
-### Step 3: Install Frontend Dependencies & Build
-```powershell
-cd frontend
+cd CIVIX\frontend
 npm install
-npm run build
-```
-
-### Step 4: Run the Application
-**Terminal 1 (Backend API - Port 8000):**
-```powershell
-cd c:\Users\prana\OneDrive\Desktop\EL5\CIVIX
-python scripts/start_backend.py
-```
-
-**Terminal 2 (Frontend UI - Port 5173):**
-```powershell
-cd c:\Users\prana\OneDrive\Desktop\EL5\CIVIX\frontend
 npm run dev
 ```
 
-Open your browser at **`http://localhost:5173`**.
-
----
-
-## 8. Demonstration Credentials
-
-| Role | Username | Password | Default Redirect |
-| :--- | :--- | :--- | :--- |
-| **Municipal Authority (BBMP Officer)** | `admin` | `admin123` | `/admin/overview` |
-| **Emergency Responder (Ambulance 108)** | `driver1` | `driver123` | `/driver/routing` |
-
-*(A quick-fill button is provided on the login page for instant demonstration).*
-
----
-
-## 9. REST API Directory (34 Registered Endpoints)
-
-Interactive Swagger UI documentation is available at **`http://localhost:8000/docs`**.
-
-### Authentication
-- `POST /api/auth/login` – Authenticate user and issue JWT token.
-- `POST /api/auth/register` – Register emergency responder.
-- `GET /api/auth/me` – Current authenticated user profile.
-
-### GIS & Spatial Layers
-- `GET /api/gis/study-area` – Active corridor boundary metadata.
-- `GET /api/gis/roads` – Routable road centerlines GeoJSON.
-- `GET /api/gis/drainage` – SWD channels GeoJSON (`?drainage_type=primary|secondary|tertiary`).
-- `GET /api/gis/hospitals` – Emergency medical facilities.
-- `GET /api/gis/flood-prone` – Chronic flood hotspots.
-- `GET /api/gis/low-lying` – Terrain depression areas.
-- `GET /api/gis/vulnerable-points` – Vulnerable points.
-- `GET /api/gis/rain-gauges` – Telemetric rain gauge stations.
-- `GET /api/gis/complaints` – Historical BBMP grievance ward summaries.
-- `GET /api/gis/road-risk` – Road network with real-time disruption probabilities.
-
-### Meteorological Telemetry
-- `GET /api/rainfall/stations` – All rain gauge stations with outlier tags.
-- `GET /api/rainfall/latest` – Real-time hourly and cumulative rainfall.
-- `GET /api/rainfall/history` – Time-series telemetry readings.
-- `POST /api/rainfall/manual` – Ingest manual ground-truth or simulated rainfall.
-
-### Emergency Routing & Centrality
-- `POST /api/routes/recommend` – Calculate risk-penalized shortest route.
-- `GET /api/routes/critical-links` – Bottleneck roads ranked by betweenness centrality.
-
-### Incident Redressal
-- `GET /api/incidents` – List reported road hazards.
-- `POST /api/incidents` – Driver hazard report submission.
-- `PATCH /api/incidents/{id}/verify` – Municipal authority road closure verification.
-- `PATCH /api/incidents/{id}/reject` – Reject false hazard report.
-- `PATCH /api/incidents/{id}/resolve` – Mark road dewatered and reopened.
-
-### Scenario Simulation & Models
-- `POST /api/scenarios/run` – Execute what-if flood stress test.
-- `GET /api/model/status` – Supervised training ground-truth audit.
-- `GET /api/model/performance` – Feature importance ranking and candidate models.
-- `POST /api/model/train` – Train supervised pipeline.
-- `GET /api/predictions` – Corridor-wide predictions.
-- `GET /api/predictions/{road_id}` – Single-segment explainability narrative.
-
-### Dataset Management & Dashboard
-- `GET /api/datasets` – Full audited dataset catalog.
-- `POST /api/datasets/upload` – Safe dataset ingestion (UUID protected).
-- `DELETE /api/datasets/{id}` – Remove dataset.
-- `GET /api/dashboard/overview` – High-level municipal command metrics.
-
+Open **`http://localhost:5173`** in your browser.

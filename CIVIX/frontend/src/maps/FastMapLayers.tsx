@@ -46,7 +46,7 @@ export const FastRoadCanvasLayer: React.FC<FastRoadCanvasLayerProps> = React.mem
         const r = roads[i];
         const isMan = manualBlocked.has(r.id);
         const rain = getRoadRainMm(r);
-        const isRain = rain > 0 && rain >= r.th;
+        const isRain = !isMan && rain > 0.5 && rain >= r.th;
         const isBlocked = isMan || isRain;
 
         const color = isBlocked
@@ -82,10 +82,21 @@ export const FastRoadCanvasLayer: React.FC<FastRoadCanvasLayerProps> = React.mem
 
           let confidenceStr = '';
           let reasonStr = '';
+          let riskScore = 0;
+          const roadWeight =
+            r.t === 'motorway' || r.t === 'trunk' || r.t === 'primary'
+              ? 20
+              : r.t === 'secondary' || r.t === 'tertiary'
+              ? 12
+              : 5;
+
           if (isMan) {
+            riskScore = 100;
             confidenceStr = '100.0% (Authority Override)';
             reasonStr = 'Manually marked as blocked by Flood Control Authority.';
           } else if (isRain) {
+            const excessRatio = Math.min(1, (rain - r.th) / Math.max(10, r.th * 0.5));
+            riskScore = Math.min(100, Math.round(45 + 35 * excessRatio + roadWeight));
             const conf = Math.min(99.4, Math.max(52.0, 50 + 49 * (1 / (1 + Math.exp(-(rain - r.th) / 4.5)))));
             confidenceStr = `${conf.toFixed(1)}%`;
             if (r.th <= 32) {
@@ -96,6 +107,7 @@ export const FastRoadCanvasLayer: React.FC<FastRoadCanvasLayerProps> = React.mem
               reasonStr = `Heavy rainfall (${rain} mm) exceeds road surface drainage capacity (${r.th} mm threshold).`;
             }
           } else {
+            riskScore = Math.max(0, Math.round(35 * (rain / Math.max(1, r.th))));
             const passConf = Math.min(99.0, Math.max(55.0, 50 + 49 * (1 / (1 + Math.exp(-(r.th - rain) / 6.0)))));
             confidenceStr = `${passConf.toFixed(1)}% (Passable)`;
             reasonStr = `Current rainfall (${rain} mm) is below road flooding threshold (${r.th} mm).`;
@@ -110,6 +122,7 @@ export const FastRoadCanvasLayer: React.FC<FastRoadCanvasLayerProps> = React.mem
               ${isMan ? 'BLOCKED (Manual)' : isRain ? 'BLOCKED (AI Model)' : 'PASSABLE'}
             </div>
             <div style="background:${isBlocked ? '#fef2f2' : '#f0fdf4'};border:1px solid ${isBlocked ? '#fecaca' : '#bbf7d0'};border-radius:8px;padding:6px 8px;color:#1e293b;">
+              <div><b>Risk Score:</b> ${riskScore} / 100</div>
               <div><b>Model Confidence:</b> ${confidenceStr}</div>
               <div style="margin-top:3px;"><b>Reason:</b> ${reasonStr}</div>
             </div>
