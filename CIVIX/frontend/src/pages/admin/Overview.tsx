@@ -86,7 +86,7 @@ export const Overview: React.FC = () => {
               <span>Bengaluru City-Wide AI Flood &amp; Routing Command</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Flood risk prediction and routing
+              Flood Risk Prediction and Routing
             </h2>
             <p className="text-sm text-cyan-100 mt-1.5 max-w-2xl">
               Monitor city-wide Bengaluru street networks, inspect live rainfall &amp; drainage-calibrated flooding thresholds, or launch dynamic emergency routing simulations.
@@ -167,7 +167,7 @@ export const Overview: React.FC = () => {
       {/* Current Weather Details (Left) + Trained AI Model Metrics (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Current Weather Details & Next 3 Hours Predicted Rainfall */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-orange-100 to-amber-100 rounded-3xl p-6 shadow-xl border border-orange-200 flex flex-col justify-between space-y-4">
+        <div className="lg:col-span-5 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-3xl p-6 shadow-xl border border-emerald-200 flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center space-x-2.5">
@@ -263,7 +263,7 @@ export const Overview: React.FC = () => {
         </div>
 
         {/* Real Computed ML Model Metrics (No ROC-AUC, No pgAdmin text) */}
-        <div className="lg:col-span-7 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-3xl p-6 shadow-xl border border-emerald-200 flex flex-col justify-center space-y-4">
+        <div className="lg:col-span-7 bg-gradient-to-br from-orange-100 to-amber-100 rounded-3xl p-6 shadow-xl border border-orange-200 flex flex-col justify-center space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2.5">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-md">

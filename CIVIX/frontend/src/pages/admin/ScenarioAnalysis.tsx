@@ -9,9 +9,6 @@ import {
   Play,
   Pause,
   RotateCcw,
-  CloudRain,
-  Lock,
-  Unlock,
   Navigation,
   AlertTriangle,
   Layers,
@@ -89,8 +86,7 @@ export const ScenarioAnalysis: React.FC = () => {
   const [clickMode, setClickMode] = useState<'none' | 'origin' | 'dest'>('none');
 
   const [rainfallMm, setRainfallMm] = useState<number>(10);
-  const [scenarioBlocked, setScenarioBlocked] = useState<Set<number>>(new Set());
-  const [manualBlockMode, setManualBlockMode] = useState<boolean>(false);
+  const [scenarioBlocked] = useState<Set<number>>(new Set());
 
   // Layer Display Toggles
   const [showRoadNetwork, setShowRoadNetwork] = useState<boolean>(true);
@@ -115,7 +111,6 @@ export const ScenarioAnalysis: React.FC = () => {
       ]);
       setRoads(rds);
       setHospitals(hosps);
-      setScenarioBlocked(dataStore.getManualBlockedRoadIds());
       setLoading(false);
     }
     init();
@@ -242,29 +237,6 @@ export const ScenarioAnalysis: React.FC = () => {
     }
   };
 
-  const handleToggleScenarioRoadBlock = useCallback(
-    (roadId: number) => {
-      setScenarioBlocked((prev) => {
-        const next = new Set(prev);
-        const action = next.has(roadId) ? 'unblocked' : 'blocked';
-        if (next.has(roadId)) next.delete(roadId);
-        else next.add(roadId);
-        dataStore.setManualBlockedRoadIds(next);
-
-        if (routes.length > 0) {
-          const currentPos = { lat: vehicleCoord[0], lon: vehicleCoord[1] };
-          const computed = clientRouter.findRoutes(roads, currentPos, dest, next, rainfallMm);
-          setRoutes(computed);
-          setSelectedRouteIdx(0);
-          setProgress(0);
-          setRerouteNotice(`Road #${roadId} manually ${action} — routes recalculated!`);
-        }
-        return next;
-      });
-    },
-    [roads, dest, rainfallMm, vehicleCoord, routes.length]
-  );
-
   const getRoadRainMm = useCallback(() => rainfallMm, [rainfallMm]);
 
   const handleReset = () => {
@@ -295,20 +267,6 @@ export const ScenarioAnalysis: React.FC = () => {
           <p className="text-xs text-slate-600 mt-0.5">
             Select source and destination above, click <strong>Show Routes</strong>, then start the journey along the best route.
           </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            onClick={() => setManualBlockMode((v) => !v)}
-            className={`px-3 py-2 rounded-xl font-bold flex items-center space-x-1.5 border ${
-              manualBlockMode
-                ? 'bg-rose-600 text-white border-transparent'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {manualBlockMode ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-            <span>{manualBlockMode ? 'Block Road Mode: ON' : 'Block Road Mode: OFF'}</span>
-          </button>
         </div>
       </div>
 
@@ -464,8 +422,7 @@ export const ScenarioAnalysis: React.FC = () => {
             {/* Mid-Journey Rainfall Intensity Slider */}
             <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-900 flex items-center">
-                  <CloudRain className="w-4 h-4 mr-1.5 text-sky-600" />
+                <span className="font-bold text-slate-900">
                   Rainfall Intensity
                 </span>
                 <span className="px-2 py-0.5 rounded-lg bg-sky-600 text-white font-bold">
@@ -481,9 +438,8 @@ export const ScenarioAnalysis: React.FC = () => {
                 onChange={(e) => handleRainfallChange(Number(e.target.value))}
                 className="w-full accent-sky-600 cursor-pointer"
               />
-              <div className="flex justify-between text-[10px] text-slate-600">
+              <div className="text-[10px] text-slate-600">
                 <span>{blockedRainCount} roads flooded</span>
-                <span>{scenarioBlocked.size} manual blocks</span>
               </div>
             </div>
           </div>
@@ -605,8 +561,8 @@ export const ScenarioAnalysis: React.FC = () => {
                 visible={showRoadNetwork}
                 manualBlocked={scenarioBlocked}
                 getRoadRainMm={getRoadRainMm}
-                manualBlockMode={manualBlockMode}
-                onToggleBlock={handleToggleScenarioRoadBlock}
+                manualBlockMode={false}
+                onToggleBlock={() => {}}
                 dimmed={true}
               />
 

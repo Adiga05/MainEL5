@@ -127,16 +127,18 @@ export const FastRoadCanvasLayer: React.FC<FastRoadCanvasLayerProps> = React.mem
               <div style="margin-top:3px;"><b>Reason:</b> ${reasonStr}</div>
             </div>
           `;
-          const btn = document.createElement('button');
-          btn.textContent = isMan ? 'Unblock Road' : 'Mark Road as Blocked';
-          btn.style.cssText = `width:100%;margin-top:6px;padding:6px 8px;border-radius:8px;border:none;color:white;font-weight:700;font-size:11px;cursor:pointer;background:${
-            isMan ? '#059669' : '#dc2626'
-          };`;
-          btn.onclick = () => {
-            onToggleRef.current(r.id);
-            map.closePopup();
-          };
-          container.appendChild(btn);
+          if (blockModeRef.current) {
+            const btn = document.createElement('button');
+            btn.textContent = isMan ? 'Unblock Road' : 'Mark Road as Blocked';
+            btn.style.cssText = `width:100%;margin-top:6px;padding:6px 8px;border-radius:8px;border:none;color:white;font-weight:700;font-size:11px;cursor:pointer;background:${
+              isMan ? '#059669' : '#dc2626'
+            };`;
+            btn.onclick = () => {
+              onToggleRef.current(r.id);
+              map.closePopup();
+            };
+            container.appendChild(btn);
+          }
 
           L.popup().setLatLng(e.latlng).setContent(container).openOn(map);
         });
