@@ -98,7 +98,6 @@ export const Overview: React.FC = () => {
               onClick={() => navigate('/admin/live-risk-map')}
               className="group px-5 py-3.5 rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-500 text-slate-950 font-bold text-xs shadow-xl hover:shadow-cyan-400/40 transition-all hover:-translate-y-1 flex items-center space-x-2"
             >
-              <Map className="w-4 h-4" />
               <span>Open Live Risk Map</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
@@ -106,7 +105,6 @@ export const Overview: React.FC = () => {
               onClick={() => navigate('/admin/scenario-analysis')}
               className="group px-5 py-3.5 rounded-2xl bg-gradient-to-br from-amber-300 to-rose-500 text-slate-950 font-bold text-xs shadow-xl hover:shadow-rose-400/40 transition-all hover:-translate-y-1 flex items-center space-x-2"
             >
-              <Layers className="w-4 h-4" />
               <span>Open Scenario Analysis</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
@@ -169,11 +167,11 @@ export const Overview: React.FC = () => {
       {/* Current Weather Details (Left) + Trained AI Model Metrics (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Current Weather Details & Next 3 Hours Predicted Rainfall */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-sky-100/90 via-cyan-50/90 to-emerald-100/80 rounded-3xl p-6 shadow-xl border border-sky-200 flex flex-col justify-between space-y-4">
+        <div className="lg:col-span-5 bg-gradient-to-br from-blue-100 to-cyan-100 rounded-3xl p-6 shadow-xl border border-cyan-200 flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center space-x-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 flex items-center justify-center text-white shadow-md">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-md">
                   <CloudRain className="w-5 h-5" />
                 </div>
                 <div>
@@ -269,7 +267,7 @@ export const Overview: React.FC = () => {
         </div>
 
         {/* Real Computed ML Model Metrics (No ROC-AUC, No pgAdmin text) */}
-        <div className="lg:col-span-7 bg-gradient-to-br from-indigo-100/80 via-purple-50/90 to-pink-100/80 rounded-3xl p-6 shadow-xl border border-purple-200 flex flex-col justify-center space-y-4">
+        <div className="lg:col-span-7 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-3xl p-6 shadow-xl border border-emerald-200 flex flex-col justify-center space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2.5">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-md">
