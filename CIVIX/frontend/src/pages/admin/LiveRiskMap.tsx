@@ -173,6 +173,8 @@ export const LiveRiskMap: React.FC = () => {
       const zRain = getRoadRainMm(r);
       const isRain = !isMan && zRain > 0.5 && zRain >= r.th;
 
+      const pumpStationNo = `PS-${String(((r.s - 1) % 27) + 1).padStart(2, '0')}`;
+
       if (isMan) {
         manCnt++;
         candidates.push({
@@ -181,7 +183,7 @@ export const LiveRiskMap: React.FC = () => {
           riskScore: 100,
           confidence: '100.0%',
           reason: 'Manually marked as blocked by Flood Control Authority.',
-          action: 'Enforce road barricade, deploy traffic diversion & field inspection team.',
+          action: `Alert Pumping Station #${pumpStationNo}; enforce road barricade, deploy traffic diversion & field inspection team.`,
           isManual: true,
         });
       } else if (isRain) {
@@ -199,8 +201,8 @@ export const LiveRiskMap: React.FC = () => {
               : `Stormwater drain saturation (${zRain} mm ≥ ${r.th} mm threshold).`;
           const action =
             priority === 'CRITICAL'
-              ? 'Deploy dewatering pumps, barricade carriageway & divert arterial traffic.'
-              : 'Clear stormwater drain inlets, post waterlogging warning & reroute traffic.';
+              ? `Activate Pumping Station #${pumpStationNo} dewatering pumps, barricade carriageway & divert arterial traffic.`
+              : `Dispatch Pumping Station #${pumpStationNo} crew to clear stormwater drain inlets & post waterlogging warning.`;
 
           candidates.push({
             road: r,

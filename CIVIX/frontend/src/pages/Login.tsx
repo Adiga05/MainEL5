@@ -49,19 +49,6 @@ export const Login: React.FC = () => {
     setError(null);
   };
 
-  const fillDemoAccount = (role: 'admin' | 'driver') => {
-    setMode('login');
-    setSelectedRole(role);
-    setError(null);
-    if (role === 'admin') {
-      setUsername('admin');
-      setPassword('admin123');
-    } else {
-      setUsername('driver1');
-      setPassword('driver123');
-    }
-  };
-
   const switchMode = (newMode: 'login' | 'register') => {
     setMode(newMode);
     setError(null);
@@ -229,32 +216,6 @@ export const Login: React.FC = () => {
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </button>
           </form>
-
-          {mode === 'login' && (
-            <div className="mt-5 pt-4 border-t border-slate-100">
-              <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
-                Demo Accounts (Click to fill)
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => fillDemoAccount('admin')}
-                  className="p-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-left transition-colors"
-                >
-                  <div className="font-bold text-sky-900">Authority Demo</div>
-                  <div className="text-sky-700 font-mono">admin / admin123</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemoAccount('driver')}
-                  className="p-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-left transition-colors"
-                >
-                  <div className="font-bold text-rose-900">Driver Demo</div>
-                  <div className="text-rose-700 font-mono">driver1 / driver123</div>
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
