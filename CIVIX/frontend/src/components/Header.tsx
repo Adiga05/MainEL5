@@ -39,10 +39,7 @@ export const Header: React.FC<HeaderProps> = ({ currentRole }) => {
           }`}
         >
           {currentRole === 'admin' ? (
-            <>
-              <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
-              <span>Authority Portal</span>
-            </>
+            <span>Authority Portal</span>
           ) : (
             <>
               <Navigation className="w-3.5 h-3.5 mr-1.5" />

@@ -167,7 +167,7 @@ export const Overview: React.FC = () => {
       {/* Current Weather Details (Left) + Trained AI Model Metrics (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Current Weather Details & Next 3 Hours Predicted Rainfall */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-blue-100 to-cyan-100 rounded-3xl p-6 shadow-xl border border-cyan-200 flex flex-col justify-between space-y-4">
+        <div className="lg:col-span-5 bg-gradient-to-br from-orange-100 to-amber-100 rounded-3xl p-6 shadow-xl border border-orange-200 flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center space-x-2.5">
@@ -195,9 +195,7 @@ export const Overview: React.FC = () => {
               <>
                 <div className="grid grid-cols-2 gap-3 mb-4">
                   <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 to-cyan-50 border border-sky-200">
-                    <div className="text-[11px] text-slate-500 flex items-center">
-                      <CloudRain className="w-3.5 h-3.5 mr-1 text-sky-600" /> Current Rainfall
-                    </div>
+                    <div className="text-[11px] text-slate-500">Current Rainfall</div>
                     <div className="text-2xl font-extrabold text-sky-700 mt-1">
                       {weather.current_rainfall_mm} mm
                     </div>
@@ -205,9 +203,7 @@ export const Overview: React.FC = () => {
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200">
-                    <div className="text-[11px] text-slate-500 flex items-center">
-                      <Clock className="w-3.5 h-3.5 mr-1 text-emerald-600" /> Next 3h Predicted
-                    </div>
+                    <div className="text-[11px] text-slate-500">Next 3h Predicted</div>
                     <div className="text-2xl font-extrabold text-emerald-700 mt-1">
                       {weather.next_3h_total_mm} mm
                     </div>
