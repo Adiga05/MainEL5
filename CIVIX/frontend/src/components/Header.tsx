@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '../services/authService';
-import { ShieldAlert, User, LogOut, Navigation, BarChart3 } from 'lucide-react';
+import { ShieldAlert, User, LogOut } from 'lucide-react';
 
 interface HeaderProps {
   currentRole: 'admin' | 'driver';
@@ -41,10 +41,7 @@ export const Header: React.FC<HeaderProps> = ({ currentRole }) => {
           {currentRole === 'admin' ? (
             <span>Authority Portal</span>
           ) : (
-            <>
-              <Navigation className="w-3.5 h-3.5 mr-1.5" />
-              <span>Driver Portal</span>
-            </>
+            <span>Driver Portal</span>
           )}
         </div>
 

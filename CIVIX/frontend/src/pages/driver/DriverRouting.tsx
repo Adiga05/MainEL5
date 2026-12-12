@@ -8,11 +8,10 @@ import {
 } from '../../services/dataStore';
 import { clientRouter, ComputedRoute } from '../../services/clientRouter';
 import { FastEmergencyCentersLayer } from '../../maps/FastMapLayers';
+import { LocationSearchInput } from '../../components/LocationSearchInput';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 import {
-  Navigation,
   AlertTriangle,
-  ShieldAlert,
   LocateFixed,
   Play,
   Clock,
@@ -152,9 +151,8 @@ export const DriverRouting: React.FC = () => {
       {/* Top Banner + Current Weather Summary */}
       <div className="bg-gradient-to-r from-rose-500 via-amber-500 to-pink-500 rounded-2xl p-4 text-white shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold flex items-center space-x-2">
-            <Navigation className="w-4 h-4" />
-            <span>Driver Emergency Navigation (Bengaluru-Wide)</span>
+          <h2 className="text-base font-bold">
+            Driver Emergency Navigation (Bengaluru-Wide)
           </h2>
           <p className="text-xs text-white/90 mt-0.5">
             {routingStarted
@@ -209,21 +207,14 @@ export const DriverRouting: React.FC = () => {
                   <span>{gpsLoading ? 'Locating...' : 'Use Current Location'}</span>
                 </button>
               </div>
-              <select
-                value={origin.name}
-                onChange={(e) => {
-                  const f = DRIVER_ORIGINS.find((o) => o.name === e.target.value);
-                  if (f) setOrigin(f);
-                }}
-                className="w-full p-2 border border-slate-200 rounded-xl bg-slate-50"
-              >
-                {!DRIVER_ORIGINS.some((o) => o.name === origin.name) && (
-                  <option value={origin.name}>{origin.name}</option>
-                )}
-                {DRIVER_ORIGINS.map((o) => (
-                  <option key={o.name} value={o.name}>{o.name}</option>
-                ))}
-              </select>
+              <LocationSearchInput
+                value={origin}
+                onChange={(loc) => setOrigin({ name: loc.name, lat: loc.lat, lon: loc.lon })}
+                placeholder="Type source location, road, or landmark..."
+                presets={DRIVER_ORIGINS.map((o) => ({ ...o, subtitle: 'Bengaluru Zone' }))}
+                roads={roads}
+                facilities={hospitals}
+              />
               {gpsStatus && (
                 <p className="text-[11px] text-sky-700 mt-1 font-medium">{gpsStatus}</p>
               )}
@@ -231,25 +222,21 @@ export const DriverRouting: React.FC = () => {
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                Emergency Destination ({hospitals.length} Facilities)
+                Destination ({hospitals.length} Facilities &amp; Bengaluru Places)
               </label>
-              <select
-                value={dest.name}
-                onChange={(e) => {
-                  const f = hospitals.find((h) => h.name === e.target.value);
-                  if (f) setDest({ name: f.name, lat: f.lat, lon: f.lon });
-                }}
-                className="w-full p-2 border border-slate-200 rounded-xl bg-slate-50"
-              >
-                {!hospitals.some((h) => h.name === dest.name) && (
-                  <option value={dest.name}>{dest.name}</option>
-                )}
-                {hospitals.slice(0, 300).map((h) => (
-                  <option key={h.id} value={h.name}>
-                    {h.name} ({h.category})
-                  </option>
-                ))}
-              </select>
+              <LocationSearchInput
+                value={dest}
+                onChange={(loc) => setDest({ name: loc.name, lat: loc.lat, lon: loc.lon })}
+                placeholder="Type hospital, clinic, fire station, or area..."
+                presets={hospitals.slice(0, 20).map((h) => ({
+                  name: h.name,
+                  lat: h.lat,
+                  lon: h.lon,
+                  subtitle: h.category.replace('_', ' '),
+                }))}
+                roads={roads}
+                facilities={hospitals}
+              />
             </div>
 
             <div className="flex gap-2">
