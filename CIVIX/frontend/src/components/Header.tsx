@@ -19,7 +19,7 @@ export const Header: React.FC<HeaderProps> = ({ currentRole }) => {
   return (
     <header className="h-16 bg-white/90 backdrop-blur-md border-b border-sky-200/70 px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
       <div className="flex items-center space-x-3">
-        <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 flex items-center justify-center text-white shadow-md">
           <ShieldAlert className="w-5 h-5" />
         </div>
         <div>

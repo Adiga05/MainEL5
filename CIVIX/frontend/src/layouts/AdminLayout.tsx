@@ -33,7 +33,7 @@ export const AdminLayout: React.FC = () => {
                   className={({ isActive }) =>
                     `flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                       isActive
-                        ? 'bg-sky-600 text-white shadow-md'
+                        ? 'bg-gradient-to-r from-sky-500 to-emerald-500 text-white shadow-md'
                         : 'bg-white/80 text-slate-700 hover:bg-sky-50 border border-sky-100'
                     }`
                   }
