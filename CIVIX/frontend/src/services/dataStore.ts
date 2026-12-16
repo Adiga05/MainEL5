@@ -47,6 +47,17 @@ export interface HospitalFacility {
   address: string;
 }
 
+export interface ModelMetricEntry {
+  name: string;
+  use?: string;
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1_score: number;
+  roc_auc: number;
+  confusion_matrix: number[][];
+}
+
 export interface ModelMetrics {
   version: string;
   trained_at: string;
@@ -57,26 +68,23 @@ export interface ModelMetrics {
   passable_samples: number;
   active_model: string;
   models: {
-    random_forest: {
-      name: string;
-      accuracy: number;
-      precision: number;
-      recall: number;
-      f1_score: number;
-      roc_auc: number;
-      confusion_matrix: number[][];
-    };
-    xgboost: {
-      name: string;
-      accuracy: number;
-      precision: number;
-      recall: number;
-      f1_score: number;
-      roc_auc: number;
-      confusion_matrix: number[][];
-    };
+    random_forest: ModelMetricEntry;
+    xgboost: ModelMetricEntry;
+    [key: string]: ModelMetricEntry;
   };
   feature_importances: { feature: string; importance: number }[];
+}
+
+export function filterMajorEmergencyCenters(facilities: HospitalFacility[]): HospitalFacility[] {
+  return facilities.filter((f) => {
+    if (f.category === 'hospital') return true;
+    if (f.category === 'clinic') {
+      return /multi|special|centre|center|polyclinic|institute|medical|care|health|nursing|diagnostic|maternity|eye|dental|ortho/i.test(
+        f.name
+      );
+    }
+    return false;
+  });
 }
 
 export interface SegmentWeather {

@@ -5,10 +5,12 @@ import { Login } from './pages/Login';
 import { AdminLayout } from './layouts/AdminLayout';
 import { DriverLayout } from './layouts/DriverLayout';
 
-// Authority Pages (Only Overview, Live Risk Map, Scenario Analysis)
-import { Overview } from './pages/admin/Overview';
+// Authority Pages (Home: Live Risk Map, Testing Road Blocks, Drainage Map, Scenario Analysis, Model Metrics)
 import { LiveRiskMap } from './pages/admin/LiveRiskMap';
+import { TestingRoadBlocks } from './pages/admin/TestingRoadBlocks';
+import { DrainageMap } from './pages/admin/DrainageMap';
 import { ScenarioAnalysis } from './pages/admin/ScenarioAnalysis';
+import { ModelMetricsPage } from './pages/admin/ModelMetrics';
 
 // Driver Pages
 import { DriverRouting } from './pages/driver/DriverRouting';
@@ -22,7 +24,7 @@ const RequireRole: React.FC<{ role: 'admin' | 'driver'; children: React.ReactEle
     return <Navigate to="/login" replace />;
   }
   if (user.role !== role) {
-    return <Navigate to={user.role === 'admin' ? '/admin/overview' : '/driver/routing'} replace />;
+    return <Navigate to={user.role === 'admin' ? '/admin/live-risk-map' : '/driver/routing'} replace />;
   }
   return children;
 };
@@ -41,10 +43,13 @@ export const App: React.FC = () => {
           </RequireRole>
         }
       >
-        <Route index element={<Navigate to="/admin/overview" replace />} />
-        <Route path="overview" element={<Overview />} />
+        <Route index element={<Navigate to="/admin/live-risk-map" replace />} />
         <Route path="live-risk-map" element={<LiveRiskMap />} />
+        <Route path="testing-road-blocks" element={<TestingRoadBlocks />} />
+        <Route path="drainage-map" element={<DrainageMap />} />
         <Route path="scenario-analysis" element={<ScenarioAnalysis />} />
+        <Route path="model-metrics" element={<ModelMetricsPage />} />
+        <Route path="overview" element={<Navigate to="/admin/live-risk-map" replace />} />
       </Route>
 
       {/* Driver Section: Strictly for Driver role */}

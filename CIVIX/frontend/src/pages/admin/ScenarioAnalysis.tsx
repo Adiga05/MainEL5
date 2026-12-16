@@ -1,9 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Polyline, Marker, Popup, useMapEvents } from 'react-leaflet';
-import L from 'leaflet';
-import { CompactRoad, dataStore, HospitalFacility } from '../../services/dataStore';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CompactRoad,
+  dataStore,
+  filterMajorEmergencyCenters,
+  HospitalFacility,
+  SubsegmentData,
+} from '../../services/dataStore';
 import { clientRouter, ComputedRoute } from '../../services/clientRouter';
-import { FastRoadCanvasLayer, FastEmergencyCentersLayer } from '../../maps/FastMapLayers';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 import {
   Play,
@@ -18,6 +21,10 @@ import {
   MapPin,
   Search,
 } from 'lucide-react';
+
+const CityMap3D = lazy(() =>
+  import('../../maps/CityMap3D').then((m) => ({ default: m.CityMap3D }))
+);
 
 interface Loc {
   name: string;
@@ -43,27 +50,6 @@ const DEST_PRESETS: Loc[] = [
   { name: 'BGS Global Hospital (Kengeri)', lat: 12.901, lon: 77.497 },
 ];
 
-const vehicleIcon = L.divIcon({
-  className: 'custom-vehicle-marker',
-  html: `<div style="width:28px;height:28px;border-radius:9999px;background:linear-gradient(135deg,#f43f5e,#f59e0b);border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;color:white;font-size:14px;">🚑</div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-});
-
-const MapClickSetter: React.FC<{
-  mode: 'none' | 'origin' | 'dest';
-  onPick: (lat: number, lon: number) => void;
-}> = ({ mode, onPick }) => {
-  useMapEvents({
-    click(e) {
-      if (mode !== 'none') {
-        onPick(e.latlng.lat, e.latlng.lng);
-      }
-    },
-  });
-  return null;
-};
-
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -78,24 +64,31 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
 
 export const ScenarioAnalysis: React.FC = () => {
   const [roads, setRoads] = useState<CompactRoad[]>([]);
+  const [subsegments, setSubsegments] = useState<SubsegmentData[]>([]);
   const [hospitals, setHospitals] = useState<HospitalFacility[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [origin, setOrigin] = useState<Loc>(ORIGIN_PRESETS[0]);
   const [dest, setDest] = useState<Loc>(DEST_PRESETS[0]);
   const [clickMode, setClickMode] = useState<'none' | 'origin' | 'dest'>('none');
+  const [flyTo, setFlyTo] = useState<{ center: [number, number]; zoom?: number } | null>(null);
 
   const [rainfallMm, setRainfallMm] = useState<number>(10);
+  const [rainDurationHr, setRainDurationHr] = useState<number>(1);
   const [scenarioBlocked] = useState<Set<number>>(new Set());
 
-  // Layer Display Toggles
   const [showRoadNetwork, setShowRoadNetwork] = useState<boolean>(true);
   const [showEmergencyCenters, setShowEmergencyCenters] = useState<boolean>(false);
 
+  const majorHospitalsCount = useMemo(
+    () => filterMajorEmergencyCenters(hospitals).length,
+    [hospitals]
+  );
+
   const [routes, setRoutes] = useState<ComputedRoute[]>([]);
+  const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [selectedRouteIdx, setSelectedRouteIdx] = useState<number>(0);
 
-  // Distance-normalized vehicle progress [0..1] + speed multiplier (1x, 2x, 4x)
   const [progress, setProgress] = useState<number>(0);
   const [speedMultiplier, setSpeedMultiplier] = useState<number>(1);
   const [isMoving, setIsMoving] = useState<boolean>(false);
@@ -105,16 +98,28 @@ export const ScenarioAnalysis: React.FC = () => {
 
   useEffect(() => {
     async function init() {
-      const [rds, hosps] = await Promise.all([
+      const [rds, subs, hosps] = await Promise.all([
         dataStore.getRoads(),
+        dataStore.getSubsegments(),
         dataStore.getHospitals(),
       ]);
       setRoads(rds);
+      setSubsegments(subs);
       setHospitals(hosps);
       setLoading(false);
     }
     init();
   }, []);
+
+  const computeEffectiveRain = useCallback((rawMm: number, durHr: number) => {
+    if (rawMm <= 0) return 0;
+    return Number((rawMm * Math.pow(Math.max(0.25, durHr), 0.35)).toFixed(1));
+  }, []);
+
+  const effectiveRainfallMm = useMemo(
+    () => computeEffectiveRain(rainfallMm, rainDurationHr),
+    [rainfallMm, rainDurationHr, computeEffectiveRain]
+  );
 
   const computeRouteFrom = useCallback(
     (
@@ -126,6 +131,7 @@ export const ScenarioAnalysis: React.FC = () => {
       if (roads.length === 0) return;
       const computed = clientRouter.findRoutes(roads, startPt, dest, blockedSet, rain);
       setRoutes(computed);
+      setHasSearched(true);
       setSelectedRouteIdx(0);
       setProgress(0);
       if (reason) setRerouteNotice(reason);
@@ -133,22 +139,31 @@ export const ScenarioAnalysis: React.FC = () => {
     [roads, dest]
   );
 
-  // Explicit "Show Routes" button handler
   const handleShowRoutes = () => {
     setIsMoving(false);
     setRerouteNotice(null);
-    computeRouteFrom(origin, rainfallMm, scenarioBlocked);
+    computeRouteFrom(origin, effectiveRainfallMm, scenarioBlocked);
+    setFlyTo({
+      center: [(origin.lon + dest.lon) / 2, (origin.lat + dest.lat) / 2],
+      zoom: 12.2,
+    });
   };
 
-  // Separate "Start Journey (Best Route)" button handler
   const handleStartJourney = () => {
     let activeList = routes;
     if (activeList.length === 0 && roads.length > 0) {
-      activeList = clientRouter.findRoutes(roads, origin, dest, scenarioBlocked, rainfallMm);
+      activeList = clientRouter.findRoutes(
+        roads,
+        origin,
+        dest,
+        scenarioBlocked,
+        effectiveRainfallMm
+      );
       setRoutes(activeList);
+      setHasSearched(true);
     }
     if (activeList.length > 0) {
-      setSelectedRouteIdx(0); // Best route (Optimal Flood-Aware Route)
+      setSelectedRouteIdx(0);
       if (progress >= 1) setProgress(0);
       setIsMoving(true);
     }
@@ -226,110 +241,128 @@ export const ScenarioAnalysis: React.FC = () => {
 
   const handleRainfallChange = (newRain: number) => {
     setRainfallMm(newRain);
+    const effRain = computeEffectiveRain(newRain, rainDurationHr);
     if (routes.length > 0) {
       const currentPos = { lat: vehicleCoord[0], lon: vehicleCoord[1] };
       computeRouteFrom(
         currentPos,
-        newRain,
+        effRain,
         scenarioBlocked,
-        `Rainfall updated to ${newRain} mm — map updated & optimal route recalculated from vehicle's current position!`
+        `Flooded road ahead — rainfall updated to ${newRain} mm (${rainDurationHr}h → ${effRain} mm effective), optimal route recalculated from vehicle position.`
       );
     }
   };
 
-  const getRoadRainMm = useCallback(() => rainfallMm, [rainfallMm]);
+  const handleDurationChange = (newDur: number) => {
+    const clampedDur = Math.max(0.25, Math.min(24, newDur));
+    setRainDurationHr(clampedDur);
+    const effRain = computeEffectiveRain(rainfallMm, clampedDur);
+    if (routes.length > 0) {
+      const currentPos = { lat: vehicleCoord[0], lon: vehicleCoord[1] };
+      computeRouteFrom(
+        currentPos,
+        effRain,
+        scenarioBlocked,
+        `Duration updated to ${clampedDur} hrs (${rainfallMm} mm → ${effRain} mm effective) — optimal route recalculated!`
+      );
+    }
+  };
 
   const handleReset = () => {
     setIsMoving(false);
     setRerouteNotice(null);
     if (routes.length > 0) {
-      computeRouteFrom(origin, rainfallMm, scenarioBlocked);
+      computeRouteFrom(origin, effectiveRainfallMm, scenarioBlocked);
     }
   };
 
   const blockedRainCount = useMemo(() => {
-    if (rainfallMm <= 0) return 0;
-    return roads.filter((r) => rainfallMm >= r.th).length;
-  }, [roads, rainfallMm]);
+    if (effectiveRainfallMm <= 0) return 0;
+    return roads.filter((r) => effectiveRainfallMm >= r.th).length;
+  }, [roads, effectiveRainfallMm]);
 
   if (loading) {
-    return <LoadingSpinner message="Loading Bengaluru Scenario Simulation Engine..." />;
+    return <LoadingSpinner message="Loading 3D Bengaluru Scenario Engine..." />;
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="bg-white/95 rounded-2xl p-4 shadow-md border border-sky-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900">
-            Scenario Analysis — Dynamic Vehicle Routing &amp; Midway Rerouting
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Select source and destination above, click <strong>Show Routes</strong>, then start the journey along the best route.
-          </p>
-        </div>
-      </div>
-
-      {/* Source & Destination Selection Tab ABOVE the Map */}
-      <div className="bg-white/95 rounded-2xl p-4 shadow-sm border border-sky-200 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end text-xs">
+    <div className="space-y-4 animate-screen-enter">
+      {/* Source & Destination Selection Bar ABOVE the Map */}
+      <div className="glass-panel-strong rounded-3xl p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end text-xs">
         <div className="lg:col-span-5 space-y-1">
           <div className="flex items-center justify-between">
-            <label className="font-bold text-slate-700 flex items-center">
-              <MapPin className="w-3.5 h-3.5 mr-1 text-emerald-600" /> Source Location
+            <label className="font-bold text-slate-800 flex items-center">
+              <MapPin className="w-3.5 h-3.5 mr-1 text-[#14B8A6]" /> Source Location
             </label>
             <button
+              type="button"
               onClick={() => setClickMode(clickMode === 'origin' ? 'none' : 'origin')}
-              className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
-                clickMode === 'origin' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700'
+              className={`text-[11px] px-2.5 py-0.5 rounded-lg font-bold cursor-pointer ${
+                clickMode === 'origin'
+                  ? 'bg-[#14B8A6] text-white'
+                  : 'bg-teal-50 text-teal-700 border border-teal-200'
               }`}
             >
-              {clickMode === 'origin' ? 'Click Map Now...' : 'Pick on Map'}
+              {clickMode === 'origin' ? 'Click 3D Map Now...' : 'Pick on Map'}
             </button>
           </div>
           <select
             value={origin.name}
             onChange={(e) => {
               const found = ORIGIN_PRESETS.find((o) => o.name === e.target.value);
-              if (found) setOrigin(found);
+              if (found) {
+                setOrigin(found);
+                setFlyTo({ center: [found.lon, found.lat], zoom: 13.5 });
+              }
             }}
-            className="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-800 font-medium"
+            className="w-full p-2.5 border border-slate-200 rounded-xl bg-white text-slate-900 font-semibold"
           >
             {!ORIGIN_PRESETS.some((o) => o.name === origin.name) && (
               <option value={origin.name}>{origin.name}</option>
             )}
             {ORIGIN_PRESETS.map((o) => (
-              <option key={o.name} value={o.name}>{o.name}</option>
+              <option key={o.name} value={o.name}>
+                {o.name}
+              </option>
             ))}
           </select>
         </div>
 
         <div className="lg:col-span-5 space-y-1">
           <div className="flex items-center justify-between">
-            <label className="font-bold text-slate-700 flex items-center">
-              <MapPin className="w-3.5 h-3.5 mr-1 text-rose-600" /> Destination Location
+            <label className="font-bold text-slate-800 flex items-center">
+              <MapPin className="w-3.5 h-3.5 mr-1 text-[#EF4444]" /> Destination Location
             </label>
             <button
+              type="button"
               onClick={() => setClickMode(clickMode === 'dest' ? 'none' : 'dest')}
-              className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
-                clickMode === 'dest' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700'
+              className={`text-[11px] px-2.5 py-0.5 rounded-lg font-bold cursor-pointer ${
+                clickMode === 'dest'
+                  ? 'bg-[#EF4444] text-white'
+                  : 'bg-red-50 text-red-600 border border-red-200'
               }`}
             >
-              {clickMode === 'dest' ? 'Click Map Now...' : 'Pick on Map'}
+              {clickMode === 'dest' ? 'Click 3D Map Now...' : 'Pick on Map'}
             </button>
           </div>
           <select
             value={dest.name}
             onChange={(e) => {
               const found = DEST_PRESETS.find((d) => d.name === e.target.value);
-              if (found) setDest(found);
+              if (found) {
+                setDest(found);
+                setFlyTo({ center: [found.lon, found.lat], zoom: 13.5 });
+              }
             }}
-            className="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-800 font-medium"
+            className="w-full p-2.5 border border-slate-200 rounded-xl bg-white text-slate-900 font-semibold"
           >
             {!DEST_PRESETS.some((d) => d.name === dest.name) && (
               <option value={dest.name}>{dest.name}</option>
             )}
             {DEST_PRESETS.map((d) => (
-              <option key={d.name} value={d.name}>{d.name}</option>
+              <option key={d.name} value={d.name}>
+                {d.name}
+              </option>
             ))}
           </select>
         </div>
@@ -338,7 +371,7 @@ export const ScenarioAnalysis: React.FC = () => {
           <button
             type="button"
             onClick={handleShowRoutes}
-            className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs flex items-center justify-center space-x-1.5 shadow-md transition-colors"
+            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0B5FFF] to-[#38BDF8] hover:brightness-105 text-white font-extrabold text-xs flex items-center justify-center space-x-1.5 shadow-md shadow-sky-500/20 cursor-pointer"
           >
             <Search className="w-3.5 h-3.5" />
             <span>Show Routes</span>
@@ -347,28 +380,29 @@ export const ScenarioAnalysis: React.FC = () => {
       </div>
 
       {rerouteNotice && (
-        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-semibold text-amber-900 flex items-center space-x-2 shadow-xs">
-          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+        <div
+          role="status"
+          className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 flex items-center space-x-2.5 shadow-sm animate-screen-enter"
+        >
+          <AlertTriangle className="w-4 h-4 text-[#EF4444] shrink-0" />
           <span>{rerouteNotice}</span>
         </div>
       )}
 
-      {/* Left Vehicle Moving Tab + Right Map */}
+      {/* Left Controls + Right 3D Map */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* LEFT: Vehicle Moving Tab & Routes */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="bg-white/95 rounded-2xl p-4 shadow-sm border border-sky-100 space-y-3.5 text-xs">
-            <h3 className="font-bold text-slate-900 flex items-center space-x-1.5">
-              <Navigation className="w-4 h-4 text-emerald-600" />
+          <div className="glass-panel-strong rounded-3xl p-4 space-y-3.5 text-xs">
+            <h3 className="font-extrabold text-slate-900 flex items-center space-x-1.5">
+              <Navigation className="w-4 h-4 text-[#14B8A6]" />
               <span>Vehicle Journey Controls</span>
             </h3>
 
-            {/* Separate Start Journey Button */}
             <button
               type="button"
               onClick={handleStartJourney}
               disabled={isMoving}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center space-x-2 shadow-md transition-colors"
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#14B8A6] to-[#0B5FFF] hover:brightness-105 disabled:opacity-50 text-white font-extrabold text-xs flex items-center justify-center space-x-2 shadow-md cursor-pointer"
             >
               <Play className="w-4 h-4" />
               <span>Start Journey (Best Route)</span>
@@ -379,7 +413,7 @@ export const ScenarioAnalysis: React.FC = () => {
                 type="button"
                 onClick={() => setIsMoving((m) => !m)}
                 disabled={!activeRoute}
-                className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white font-bold flex items-center justify-center space-x-1"
+                className="flex-1 py-2 px-3 rounded-xl bg-[#F59E0B] hover:brightness-105 disabled:opacity-40 text-white font-bold flex items-center justify-center space-x-1 cursor-pointer"
               >
                 {isMoving ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                 <span>{isMoving ? 'Pause' : 'Resume'}</span>
@@ -388,17 +422,16 @@ export const ScenarioAnalysis: React.FC = () => {
               <button
                 type="button"
                 onClick={handleReset}
-                className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center space-x-1 border border-slate-200"
+                className="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold flex items-center space-x-1 border border-slate-200 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset</span>
               </button>
             </div>
 
-            {/* Fast-Forward Controls */}
-            <div className="flex items-center justify-between bg-slate-50 p-2 rounded-xl border border-slate-200">
-              <span className="font-semibold text-slate-700 flex items-center">
-                <FastForward className="w-3.5 h-3.5 mr-1.5 text-sky-600" />
+            <div className="flex items-center justify-between bg-sky-50/80 p-2.5 rounded-xl border border-sky-100">
+              <span className="font-bold text-slate-700 flex items-center">
+                <FastForward className="w-3.5 h-3.5 mr-1.5 text-[#0B5FFF]" />
                 Speed
               </span>
               <div className="flex items-center space-x-1">
@@ -407,9 +440,9 @@ export const ScenarioAnalysis: React.FC = () => {
                     key={spd}
                     type="button"
                     onClick={() => setSpeedMultiplier(spd)}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                    className={`px-2.5 py-1 rounded-lg font-extrabold transition-all cursor-pointer ${
                       speedMultiplier === spd
-                        ? 'bg-sky-600 text-white shadow-2xs'
+                        ? 'bg-[#0B5FFF] text-white shadow-2xs'
                         : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900'
                     }`}
                   >
@@ -419,200 +452,202 @@ export const ScenarioAnalysis: React.FC = () => {
               </div>
             </div>
 
-            {/* Mid-Journey Rainfall Intensity Slider */}
-            <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2">
+            {/* Mid-Journey Rainfall Intensity & Duration Controls */}
+            <div className="p-3.5 rounded-2xl bg-sky-50/90 border border-sky-200 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-900">
-                  Rainfall Intensity
-                </span>
-                <span className="px-2 py-0.5 rounded-lg bg-sky-600 text-white font-bold">
-                  {rainfallMm} mm
-                </span>
+                <span className="font-extrabold text-slate-900">Rainfall Intensity</span>
+                <div className="flex items-center space-x-1">
+                  <input
+                    type="number"
+                    min={0}
+                    max={300}
+                    step={1}
+                    value={rainfallMm}
+                    onChange={(e) =>
+                      handleRainfallChange(
+                        Math.max(0, Math.min(300, Number(e.target.value) || 0))
+                      )
+                    }
+                    className="w-14 px-1.5 py-0.5 rounded-lg border border-sky-300 bg-white text-slate-900 font-extrabold text-xs text-center"
+                  />
+                  <span className="text-[11px] font-bold text-[#0B5FFF]">mm</span>
+                </div>
               </div>
               <input
                 type="range"
                 min={0}
                 max={100}
                 step={5}
-                value={rainfallMm}
+                value={Math.min(100, rainfallMm)}
                 onChange={(e) => handleRainfallChange(Number(e.target.value))}
-                className="w-full accent-sky-600 cursor-pointer"
+                className="w-full accent-[#0B5FFF] cursor-pointer"
               />
-              <div className="text-[10px] text-slate-600">
-                <span>{blockedRainCount} roads flooded</span>
+              <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/80">
+                <span className="font-bold text-slate-800 flex items-center">
+                  <Clock className="w-3.5 h-3.5 mr-1 text-[#0B5FFF]" />
+                  Duration
+                </span>
+                <div className="flex items-center space-x-1">
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={24}
+                    step={0.5}
+                    value={rainDurationHr}
+                    onChange={(e) =>
+                      handleDurationChange(
+                        Math.max(0.25, Math.min(24, Number(e.target.value) || 1))
+                      )
+                    }
+                    className="w-14 px-1.5 py-0.5 rounded-lg border border-sky-300 bg-white text-slate-900 font-extrabold text-xs text-center"
+                  />
+                  <span className="text-[11px] font-bold text-[#0B5FFF]">hrs</span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-600 font-semibold">
+                <span>{blockedRainCount.toLocaleString()} roads flooded</span>
+                <span>
+                  Effective: <strong>{effectiveRainfallMm} mm</strong>
+                </span>
               </div>
             </div>
           </div>
 
-          {/* All Computed Routes */}
-          <div className="bg-white/95 rounded-2xl p-4 shadow-sm border border-sky-100 space-y-2.5 text-xs">
+          {/* Computed Routes */}
+          <div className="glass-panel-strong rounded-3xl p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">
-                Routes ({routes.length})
-              </h3>
-              <span className="text-[11px] font-bold text-emerald-700">
+              <h3 className="font-extrabold text-slate-900">Routes ({routes.length})</h3>
+              <span className="text-[11px] font-extrabold text-[#14B8A6]">
                 Progress: {Math.round(progress * 100)}%
               </span>
             </div>
 
             {routes.length === 0 ? (
-              <p className="text-slate-500">
-                Select source &amp; destination above and click <strong>Show Routes</strong>.
+              <p className="text-slate-600 leading-relaxed">
+                {hasSearched
+                  ? 'No safe route found. Lower the rainfall or choose another destination.'
+                  : 'Select source & destination above and click Show Routes.'}
               </p>
             ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {routes.map((rt, idx) => {
-                  const isSel = idx === selectedRouteIdx;
-                  return (
-                    <button
-                      key={rt.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRouteIdx(idx);
-                        setProgress(0);
-                      }}
-                      className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
-                        isSel
-                          ? 'bg-sky-50 border-sky-500 shadow-xs'
-                          : 'bg-slate-50 border-slate-200 hover:border-sky-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-slate-900 flex items-center space-x-1.5">
-                          <span
-                            className="w-3 h-3 rounded-full inline-block"
-                            style={{ backgroundColor: rt.color }}
-                          />
-                          <span>{rt.name}</span>
+              <div className="space-y-2">
+                {routes.map((rt, idx) => (
+                  <button
+                    type="button"
+                    key={rt.id}
+                    onClick={() => {
+                      setSelectedRouteIdx(idx);
+                      setProgress(0);
+                      setIsMoving(false);
+                    }}
+                    className={`w-full text-left p-3 rounded-2xl border-2 transition-all cursor-pointer ${
+                      idx === selectedRouteIdx
+                        ? 'border-[#0B5FFF] bg-sky-50/90 shadow-sm'
+                        : 'border-slate-200 bg-white/80 hover:border-sky-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-extrabold text-slate-900">{rt.name}</span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white"
+                        style={{ backgroundColor: idx === 0 ? '#16A34A' : '#64748B' }}
+                      >
+                        {rt.badge}
+                      </span>
+                    </div>
+                    <div className="flex items-center space-x-3 text-[11px] text-slate-600 font-semibold">
+                      <span className="flex items-center">
+                        <RouteIcon className="w-3 h-3 mr-1 text-[#0B5FFF]" />
+                        {rt.distanceKm} km
+                      </span>
+                      <span className="flex items-center">
+                        <Clock className="w-3 h-3 mr-1 text-[#14B8A6]" />
+                        {rt.durationMin} min
+                      </span>
+                      {rt.blockedAvoidedCount > 0 && (
+                        <span className="text-red-600 font-bold">
+                          Avoided {rt.blockedAvoidedCount}
                         </span>
-                        <span
-                          className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white"
-                          style={{ backgroundColor: rt.color }}
-                        >
-                          {rt.badge}
-                        </span>
-                      </div>
-                      <div className="flex items-center space-x-4 text-[11px] text-slate-600 font-semibold">
-                        <span className="flex items-center"><RouteIcon className="w-3 h-3 mr-1 text-sky-600" />{rt.distanceKm} km</span>
-                        <span className="flex items-center"><Clock className="w-3 h-3 mr-1 text-emerald-600" />{rt.durationMin} min</span>
-                      </div>
-                    </button>
-                  );
-                })}
+                      )}
+                    </div>
+                  </button>
+                ))}
               </div>
             )}
           </div>
         </div>
 
-        {/* RIGHT: Layer Toggles + Map */}
+        {/* Right: 3D Map */}
         <div className="lg:col-span-8 space-y-3">
-          <div className="bg-white/95 rounded-2xl px-4 py-2.5 shadow-xs border border-sky-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center space-x-2 font-bold text-slate-700">
-              <Layers className="w-4 h-4 text-sky-600" />
-              <span>Map Display Layers:</span>
+              <Layers className="w-4 h-4 text-[#0B5FFF]" />
+              <span>3D Map Layers:</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-sky-50 border border-sky-200 cursor-pointer font-semibold text-slate-800">
+              <label className="flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-sky-50 border border-sky-200 cursor-pointer font-bold text-slate-800">
                 <input
                   type="checkbox"
                   checked={showRoadNetwork}
                   onChange={(e) => setShowRoadNetwork(e.target.checked)}
-                  className="accent-sky-600"
+                  className="accent-[#0B5FFF]"
                 />
-                <span>Road Network</span>
+                <span>Accurate Roads</span>
               </label>
-              <label className="flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-pink-50 border border-pink-200 cursor-pointer font-semibold text-slate-800">
+              <label className="flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-violet-50 border border-violet-200 cursor-pointer font-bold text-slate-800">
                 <input
                   type="checkbox"
                   checked={showEmergencyCenters}
                   onChange={(e) => setShowEmergencyCenters(e.target.checked)}
-                  className="accent-pink-600"
+                  className="accent-[#7C3AED]"
                 />
-                <span>Emergency Centers ({hospitals.length.toLocaleString()})</span>
+                <span>Hospitals &amp; Large Clinics ({majorHospitalsCount.toLocaleString()})</span>
               </label>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl overflow-hidden shadow-lg border border-sky-100">
-            <MapContainer
-              center={[12.971, 77.594]}
-              zoom={11}
-              preferCanvas={true}
-              style={{ height: '600px', width: '100%' }}
-            >
-              <TileLayer
-                attribution="&copy; OpenStreetMap contributors"
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              <MapClickSetter
-                mode={clickMode}
-                onPick={(lat, lon) => {
+          <div className="rounded-3xl overflow-hidden shadow-2xl border border-sky-200/90 bg-sky-100">
+            <Suspense fallback={<div className="h-[640px] w-full bg-sky-100 animate-pulse" />}>
+              <CityMap3D
+                heightClassName="h-[640px]"
+                interactive={true}
+                pitch={62}
+                bearing={-18}
+                center={[77.5946, 12.9716]}
+                zoom={14.1}
+                flyTo={flyTo}
+                roads={roads}
+                subsegments={subsegments}
+                hospitals={hospitals}
+                showRoadNetwork={showRoadNetwork}
+                showEmergencyCenters={showEmergencyCenters}
+                dimRoads={true}
+                manualBlocked={scenarioBlocked}
+                uniformRainMm={effectiveRainfallMm}
+                rainVisualMm={rainfallMm}
+                routes={routes}
+                selectedRouteIdx={selectedRouteIdx}
+                vehicleCoord={activeRoute ? vehicleCoord : null}
+                sourceMarker={{ lat: origin.lat, lon: origin.lon, label: origin.name }}
+                destMarker={{ lat: dest.lat, lon: dest.lon, label: dest.name }}
+                onMapClick={(lat, lon) => {
                   if (clickMode === 'origin') {
-                    setOrigin({ name: `Custom Origin (${lat.toFixed(3)}, ${lon.toFixed(3)})`, lat, lon });
+                    setOrigin({
+                      name: `Custom (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+                      lat,
+                      lon,
+                    });
+                    setClickMode('none');
                   } else if (clickMode === 'dest') {
-                    setDest({ name: `Custom Dest (${lat.toFixed(3)}, ${lon.toFixed(3)})`, lat, lon });
+                    setDest({
+                      name: `Custom (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+                      lat,
+                      lon,
+                    });
+                    setClickMode('none');
                   }
-                  setClickMode('none');
                 }}
               />
-
-              <FastRoadCanvasLayer
-                roads={roads}
-                visible={showRoadNetwork}
-                manualBlocked={scenarioBlocked}
-                getRoadRainMm={getRoadRainMm}
-                manualBlockMode={false}
-                onToggleBlock={() => {}}
-                dimmed={true}
-              />
-
-              <FastEmergencyCentersLayer
-                facilities={hospitals}
-                visible={showEmergencyCenters}
-                onSelectDestination={(f) => setDest({ name: f.name, lat: f.lat, lon: f.lon })}
-              />
-
-              {/* Draw ALL routes between source & destination */}
-              {routes.map((rt, idx) => {
-                const isSel = idx === selectedRouteIdx;
-                return (
-                  <Polyline
-                    key={rt.id}
-                    positions={rt.coords.map(([lon, lat]) => [lat, lon] as [number, number])}
-                    pathOptions={{
-                      color: rt.color,
-                      weight: isSel ? 7 : 4,
-                      dashArray: isSel ? undefined : '7 7',
-                      opacity: isSel ? 0.95 : 0.72,
-                    }}
-                  >
-                    <Popup>
-                      <div className="text-xs font-bold">
-                        {rt.name}: {rt.distanceKm} km • {rt.durationMin} min
-                      </div>
-                    </Popup>
-                  </Polyline>
-                );
-              })}
-
-              <Marker position={[origin.lat, origin.lon]}>
-                <Popup>Source: {origin.name}</Popup>
-              </Marker>
-
-              <Marker position={[dest.lat, dest.lon]}>
-                <Popup>Destination: {dest.name}</Popup>
-              </Marker>
-
-              {routes.length > 0 && (
-                <Marker position={vehicleCoord} icon={vehicleIcon}>
-                  <Popup>
-                    <div className="text-xs font-bold">
-                      Emergency Vehicle ({isMoving ? `Moving ${speedMultiplier}x` : 'Ready / Stopped'})
-                    </div>
-                  </Popup>
-                </Marker>
-              )}
-            </MapContainer>
+            </Suspense>
           </div>
         </div>
       </div>
