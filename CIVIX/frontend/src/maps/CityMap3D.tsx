@@ -514,38 +514,6 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
       }
 
       // Initialize custom empty GeoJSON sources & layers
-      map.addSource('civix-flood-water', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'civix-flood-water-fill',
-        type: 'fill',
-        source: 'civix-flood-water',
-        paint: {
-          'fill-color': '#38BDF8',
-          'fill-opacity': 0.28,
-          'fill-outline-color': '#0284C7',
-        },
-      });
-
-      map.addSource('civix-flood-ripples', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'civix-flood-ripples-ring',
-        type: 'circle',
-        source: 'civix-flood-ripples',
-        paint: {
-          'circle-radius': 18,
-          'circle-color': 'rgba(56, 189, 248, 0.08)',
-          'circle-stroke-width': 2.2,
-          'circle-stroke-color': '#0EA5E9',
-          'circle-stroke-opacity': 0.65,
-        },
-      });
-
       map.addSource('civix-roads', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -1091,51 +1059,7 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
     if (map.getLayer('civix-roads-flooded-core')) {
       map.setFilter('civix-roads-flooded-core', blockedFilter);
     }
-
-    // Flooded low-lying subsegment water surface + ripple centers
-    const waterSrc = map.getSource('civix-flood-water') as maplibregl.GeoJSONSource | undefined;
-    const rippleSrc = map.getSource('civix-flood-ripples') as
-      | maplibregl.GeoJSONSource
-      | undefined;
-    if (waterSrc && subsegments.length > 0) {
-      const floodedSubs = subsegments.filter((z) => {
-        const r = rainBySubsegment ? rainBySubsegment[z.id] ?? uniformRainMm : uniformRainMm;
-        return r > 0.5 && r >= z.rainfall_threshold_mm;
-      });
-      waterSrc.setData({
-        type: 'FeatureCollection',
-        features: floodedSubs.map((z) => ({
-          type: 'Feature',
-          properties: { id: z.id },
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [z.bbox.min_lon, z.bbox.min_lat],
-                [z.bbox.max_lon, z.bbox.min_lat],
-                [z.bbox.max_lon, z.bbox.max_lat],
-                [z.bbox.min_lon, z.bbox.max_lat],
-                [z.bbox.min_lon, z.bbox.min_lat],
-              ],
-            ],
-          },
-        })),
-      } as any);
-      if (rippleSrc) {
-        rippleSrc.setData({
-          type: 'FeatureCollection',
-          features: floodedSubs.map((z) => ({
-            type: 'Feature',
-            properties: { id: z.id },
-            geometry: {
-              type: 'Point',
-              coordinates: [z.center.lon, z.center.lat],
-            },
-          })),
-        } as any);
-      }
-    }
-  }, [styleReady, manualBlocked, rainBySubsegment, uniformRainMm, dimRoads, subsegments]);
+  }, [styleReady, manualBlocked, rainBySubsegment, uniformRainMm, dimRoads]);
 
   // Update Routes GeoJSON
   useEffect(() => {
@@ -1254,14 +1178,6 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
     let phase = 0;
-    let lastInteractionAt = performance.now();
-
-    const markInteractive = () => {
-      lastInteractionAt = performance.now();
-    };
-    map.on('mousedown', markInteractive);
-    map.on('wheel', markInteractive);
-    map.on('touchstart', markInteractive);
 
     // Arterial corridors around central Bengaluru for moving cars
     const carPaths: { path: [number, number][]; speed: number; offset: number; color: string }[] =
@@ -1287,9 +1203,6 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
 
       if (orbit) {
         map.setBearing((map.getBearing() + dt * 3.0) % 360);
-      } else if (interactive && now - lastInteractionAt > 4000) {
-        // Gentle idle camera drift
-        map.setBearing((map.getBearing() + dt * 0.45) % 360);
       }
 
       if (animatedCars && carPaths.length > 0) {
@@ -1319,15 +1232,6 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
       if (map.getLayer('civix-roads-flooded-glow')) {
         const pulse = 0.35 + 0.35 * (0.5 + 0.5 * Math.sin(phase * 3.0));
         map.setPaintProperty('civix-roads-flooded-glow', 'line-opacity', pulse);
-      }
-      if (map.getLayer('civix-flood-water-fill')) {
-        const waterPulse = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(phase * 2.2));
-        map.setPaintProperty('civix-flood-water-fill', 'fill-opacity', waterPulse);
-      }
-      if (map.getLayer('civix-flood-ripples-ring')) {
-        const rippleCycle = (phase * 0.7) % 1;
-        map.setPaintProperty('civix-flood-ripples-ring', 'circle-radius', 10 + rippleCycle * 32);
-        map.setPaintProperty('civix-flood-ripples-ring', 'circle-stroke-opacity', 0.75 * (1 - rippleCycle));
       }
       if (map.getLayer('water-lakes')) {
         const lakeShimmer = 0.8 + 0.14 * Math.sin(phase * 1.4);

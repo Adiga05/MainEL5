@@ -29,7 +29,7 @@ export const DriverLayout: React.FC = () => {
         </div>
       </div>
 
-      <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-2 sm:p-4 max-w-[1600px] mx-auto w-full">
         <Outlet />
       </main>
     </div>
